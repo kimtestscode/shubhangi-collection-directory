@@ -39,6 +39,7 @@ export async function POST(req: NextRequest) {
     const supabase = createAdminClient();
     const results: any[] = [];
     const shipmentIdsToLabel: number[] = [];
+    const orderIdsToManifest: number[] = [];
 
     for (const order of orders) {
       try {
@@ -98,12 +99,16 @@ export async function POST(req: NextRequest) {
           if (existingSr.shipment_id) {
             shipmentIdsToLabel.push(existingSr.shipment_id);
           }
+          if (existingSr.order_id) {
+            orderIdsToManifest.push(existingSr.order_id);
+          }
 
           results.push({
             order_number: orderNo,
             success: true,
             already_booked: true,
             shipment_id: existingSr.shipment_id,
+            shiprocket_order_id: existingSr.order_id,
             awb_code: existingSr.awb,
             courier_name: courierName,
             tracking_url: trackingUrl,
@@ -132,6 +137,7 @@ export async function POST(req: NextRequest) {
         });
 
         const shipmentId = orderRes.shipment_id || orderRes.data?.shipment_id;
+        const srOrderId = orderRes.order_id || orderRes.data?.order_id;
         if (!shipmentId) {
           throw new Error(`Order created but no shipment_id returned: ${JSON.stringify(orderRes)}`);
         }
@@ -143,6 +149,7 @@ export async function POST(req: NextRequest) {
 
         if (shipmentId && awbCode) {
           shipmentIdsToLabel.push(shipmentId);
+          if (srOrderId) orderIdsToManifest.push(Number(srOrderId));
         }
 
         // 3. Update Supabase shipping_master record
@@ -175,6 +182,7 @@ export async function POST(req: NextRequest) {
           order_number: orderNo,
           success: true,
           shipment_id: shipmentId,
+          shiprocket_order_id: srOrderId ? Number(srOrderId) : undefined,
           awb_code: awbCode,
           courier_name: courierName,
           tracking_url: trackingUrl,
@@ -218,12 +226,12 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 5. Attempt auto-generating whitespace-trimmed Manifest if available
+    // 5. Attempt auto-generating whitespace-trimmed combined Manifest across all booked couriers
     let manifestPdfBase64: string | null = null;
     let manifestUrl: string | null = null;
-    if (shipmentIdsToLabel.length > 0) {
+    if (shipmentIdsToLabel.length > 0 || orderIdsToManifest.length > 0) {
       try {
-        manifestUrl = await generateShiprocketManifest(shipmentIdsToLabel);
+        manifestUrl = await generateShiprocketManifest(shipmentIdsToLabel, orderIdsToManifest);
         if (manifestUrl) {
           const mRes = await fetch(manifestUrl);
           if (mRes.ok) {

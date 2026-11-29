@@ -1087,12 +1087,15 @@ export default function ShippingMasterApp() {
       return;
     }
 
-    // 2. Collect shipment IDs
+    // 2. Collect shipment IDs and Shiprocket order IDs
     const shipmentIds = srSuccessData.results
       .filter((r: any) => r.success && r.shipment_id)
       .map((r: any) => Number(r.shipment_id));
+    const orderIds = srSuccessData.results
+      .filter((r: any) => r.success && r.shiprocket_order_id)
+      .map((r: any) => Number(r.shiprocket_order_id));
 
-    if (shipmentIds.length === 0) {
+    if (shipmentIds.length === 0 && orderIds.length === 0) {
       alert(
         tx(
           'No booked shipment IDs found to fetch manifest.',
@@ -1110,6 +1113,7 @@ export default function ShippingMasterApp() {
         body: JSON.stringify({
           action: 'generate_manifest',
           shipment_ids: shipmentIds,
+          order_ids: orderIds,
         }),
       });
 

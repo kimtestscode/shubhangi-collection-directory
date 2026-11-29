@@ -138,7 +138,26 @@ export async function POST(req: NextRequest) {
       if (Array.isArray(order_ids) && order_ids.length > 0) {
         manifestUrl = await printShiprocketManifest(order_ids);
       } else if (Array.isArray(shipment_ids) && shipment_ids.length > 0) {
-        manifestUrl = await generateShiprocketManifest(shipment_ids, order_ids);
+        try {
+          manifestUrl = await generateShiprocketManifest(shipment_ids, order_ids);
+        } catch (genErr: any) {
+          // If manifests are already generated (e.g. auto-manifested on pickup), resolve order_ids from live pickups
+          const livePickups = await fetchShiprocketScheduledPickups();
+          const targetSet = new Set(shipment_ids.map(Number));
+          const matchedOrderIds: number[] = [];
+          for (const g of livePickups) {
+            g.shipment_ids.forEach((sid, idx) => {
+              if (targetSet.has(Number(sid)) && g.order_ids[idx]) {
+                matchedOrderIds.push(g.order_ids[idx]);
+              }
+            });
+          }
+          if (matchedOrderIds.length > 0) {
+            manifestUrl = await printShiprocketManifest(matchedOrderIds);
+          } else {
+            throw genErr;
+          }
+        }
       } else {
         return NextResponse.json({ error: 'No shipment_ids or order_ids provided' }, { status: 400 });
       }

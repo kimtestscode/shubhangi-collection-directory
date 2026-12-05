@@ -5,10 +5,11 @@ import { useRouter, usePathname } from 'next/navigation';
 import {
   ShoppingBag, Package, Plus, LogOut, Menu, X, ExternalLink, Tags,
   Printer, HelpCircle, Languages, QrCode, ScanLine, Users, ShieldAlert,
-  ArrowRight, Loader2, User as UserIcon
+  ArrowRight, Loader2, User as UserIcon, Camera, Barcode
 } from 'lucide-react';
 import { useLanguage } from '@/lib/languageContext';
 import { hasPageAccess, getDefaultRedirect, ROLE_CONFIG, UserRole } from '@/lib/adminUsers';
+import PwaInstallBanner from '@/components/admin/PwaInstallBanner';
 
 interface CurrentUser {
   id: string;
@@ -64,6 +65,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   };
 
   const allNavItems = [
+    { href: '/admin/stock-in', label: isMr ? 'स्टॉक-इन (फोटो व स्टेटस)' : 'Stock In (Status + Photo)', icon: Camera },
+    { href: '/admin/stock-in/list', label: isMr ? 'स्टॉक व बारकोड प्रिंट' : 'Stock & A4 Barcodes', icon: Barcode },
     { href: '/admin', label: isMr ? 'सर्व उत्पादने' : 'All Products', icon: Package },
     { href: '/admin/categories', label: isMr ? 'कॅटेगरी' : 'Categories', icon: Tags },
     { href: '/admin/products/new', label: isMr ? 'नवीन उत्पादन जोडा' : 'Add Product', icon: Plus },
@@ -238,6 +241,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
       {/* Main Content Area or Access Denied Screen */}
       <div className="flex-1 p-4 sm:p-6 md:p-8 min-w-0 print:p-0 print:m-0">
+        <PwaInstallBanner />
         {authLoading ? (
           <div className="p-12 text-center text-charcoal-light">
             <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-gold" />

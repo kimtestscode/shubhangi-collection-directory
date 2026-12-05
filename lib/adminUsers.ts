@@ -16,6 +16,7 @@ export interface ActionRights {
 export type PermissionSectionKey =
   | 'products'
   | 'categories'
+  | 'stock_in'
   | 'address_printer'
   | 'shipping_printer'
   | 'shipping_master'
@@ -47,6 +48,7 @@ export const PERMISSION_GROUPS: AppPermissionGroup[] = [
     sections: [
       { key: 'products', labelEn: 'Products Catalog', labelMr: 'उत्पादनांची यादी', descriptionEn: 'View, add, edit, or delete store products' },
       { key: 'categories', labelEn: 'Categories', labelMr: 'कॅटेगरी', descriptionEn: 'Manage store categories and groupings' },
+      { key: 'stock_in', labelEn: 'Stock-In & Barcodes', labelMr: 'स्टॉक-इन व बारकोड', descriptionEn: 'Upload vendor photos, format WhatsApp Status, and print A4 barcodes' },
     ],
   },
   {
@@ -191,6 +193,7 @@ export const ROLE_CONFIG: Record<
       matrix: {
         products: defaultRights(true),
         categories: defaultRights(true),
+        stock_in: defaultRights(true),
         address_printer: defaultRights(true),
         shipping_printer: defaultRights(true),
         shipping_master: defaultRights(true),
@@ -230,6 +233,7 @@ export const ROLE_CONFIG: Record<
       matrix: {
         products: defaultRights(true),
         categories: defaultRights(true),
+        stock_in: defaultRights(true),
         address_printer: defaultRights(true),
         shipping_printer: defaultRights(true),
         shipping_master: defaultRights(true),
@@ -269,6 +273,7 @@ export const ROLE_CONFIG: Record<
       matrix: {
         products: customRights(false, false, false, false, false),
         categories: customRights(false, false, false, false, false),
+        stock_in: customRights(true, true, true, false, true),
         address_printer: customRights(true, true, true, false, true),
         shipping_printer: customRights(true, true, true, false, true),
         shipping_master: customRights(true, true, true, false, true),
@@ -308,6 +313,7 @@ export const ROLE_CONFIG: Record<
       matrix: {
         products: customRights(true, false, false, false, false),
         categories: customRights(true, false, false, false, false),
+        stock_in: customRights(true, false, false, false, true),
         address_printer: customRights(true, false, false, false, true),
         shipping_printer: customRights(true, false, false, false, true),
         shipping_master: customRights(true, false, false, false, true),
@@ -347,6 +353,7 @@ export const ROLE_CONFIG: Record<
       matrix: {
         products: customRights(false, false, false, false, false),
         categories: customRights(false, false, false, false, false),
+        stock_in: customRights(true, true, true, false, true),
         address_printer: customRights(false, false, false, false, false),
         shipping_printer: customRights(false, false, false, false, false),
         shipping_master: customRights(false, false, false, false, false),
@@ -451,6 +458,11 @@ export function hasPageAccess(user: { role: string; permissions?: UserPermission
   // /admin/categories
   if (pathname.startsWith('/admin/categories')) {
     return hasRight(perms, 'categories', 'view') || Boolean(perms?.manage_products);
+  }
+
+  // /admin/stock-in & /admin/stock-in/list
+  if (pathname.startsWith('/admin/stock-in')) {
+    return hasRight(perms, 'stock_in', 'view') || Boolean(perms?.manage_products);
   }
 
   // /admin/address-printer

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase';
+import { isAdminRequest } from '@/lib/adminAuth';
 
 const CANDIDATE_MODELS = [
   'gemini-3.5-flash-lite',
@@ -33,6 +34,9 @@ Guidelines:
 - Never return code blocks or markdown, return pure JSON only.`;
 
 export async function POST(req: NextRequest) {
+  if (!isAdminRequest(req)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
   try {
     const { text, audioBase64, mimeType } = await req.json();
 

@@ -1,8 +1,33 @@
 /**
- * Client-side HTML5 Canvas image compressor & WhatsApp Status formatter.
- * Resizes to <= 1080px on the long side, JPEG quality ~0.82 (targeting < 250 KB),
- * and stamps product code + formatted price/offer/shipping badge in a fixed corner.
+ * Client-side HTML5 Canvas image compressor & WhatsApp-Status-style editor.
+ * Supports:
+ * - Rotate (0/90/180/270), pinch/slider zoom, and pan/crop
+ * - Freely draggable & resizable Price + Product Code badge (+$ for +Shipping)
+ * - Multiple draggable/resizable Custom Text Boxes with 3 brand presets:
+ *   1. 'black' (black bg, white text)
+ *   2. 'brand' (dark golden-brown bg, gold border, white text)
+ *   3. 'red'   (red bg, white text)
  */
+
+export type TextBoxPreset = 'black' | 'brand' | 'red';
+
+export interface CustomTextBox {
+  id: string;
+  text: string;
+  preset: TextBoxPreset;
+  /** Normalized top-left position in 0..1 */
+  x: number;
+  y: number;
+  /** Font scale multiplier (default 1.0) */
+  scale: number;
+}
+
+export interface ImageTransform {
+  rotation: number; // 0, 90, 180, 270
+  zoom: number;     // 1.0 .. 3.5
+  panX: number;     // -0.5 .. 0.5
+  panY: number;     // -0.5 .. 0.5
+}
 
 export interface StampOptions {
   code: string;
@@ -11,8 +36,12 @@ export interface StampOptions {
   displayPrice?: number | null;
   priceIncludesShipping?: boolean;
   offerTag?: string;
-  corner?: 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right';
   showBadge?: boolean;
+  badgeX?: number;      // 0..1 normalized left
+  badgeY?: number;      // 0..1 normalized top
+  badgeScale?: number;  // 0.6..1.8
+  transform?: ImageTransform;
+  customBoxes?: CustomTextBox[];
 }
 
 export interface StampedImageResult {
@@ -23,7 +52,16 @@ export interface StampedImageResult {
   height: number;
 }
 
-function loadImageFromFile(file: File | Blob): Promise<HTMLImageElement> {
+export interface DrawnBoxRect {
+  kind: 'badge' | 'textbox';
+  id?: string;
+  x: number; // in canvas px
+  y: number;
+  w: number;
+  h: number;
+}
+
+export function loadImageFromFile(file: File | Blob): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -47,43 +85,62 @@ function drawRoundedRect(
   h: number,
   r: number
 ) {
+  const radius = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
   ctx.closePath();
 }
 
-export async function renderStampedImage(
-  sourceFile: File | Blob,
-  opts: StampOptions,
-  outputFilename = 'status-photo.jpg'
-): Promise<StampedImageResult> {
-  const img = await loadImageFromFile(sourceFile);
-  const MAX_SIDE = 1080;
-  const scale = Math.min(1, MAX_SIDE / Math.max(img.width, img.height));
-  const w = Math.max(1, Math.round(img.width * scale));
-  const h = Math.max(1, Math.round(img.height * scale));
+/**
+ * Draws the rotated/zoomed/panned image + Price/Code badge + Custom Text Boxes
+ * onto any target canvas, returning hit-test rectangles for interactive dragging.
+ */
+export function drawStampedToCanvas(
+  canvas: HTMLCanvasElement,
+  img: HTMLImageElement,
+  opts: StampOptions
+): DrawnBoxRect[] {
+  const SIZE = 1080;
+  if (canvas.width !== SIZE) canvas.width = SIZE;
+  if (canvas.height !== SIZE) canvas.height = SIZE;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas 2D context unavailable');
+  if (!ctx) return [];
 
-  ctx.drawImage(img, 0, 0, w, h);
+  const tr = opts.transform || { rotation: 0, zoom: 1, panX: 0, panY: 0 };
+  const rotRad = ((tr.rotation % 360) * Math.PI) / 180;
+  const isOddRot = Math.abs(tr.rotation % 180) === 90;
+  const effW = isOddRot ? img.height : img.width;
+  const effH = isOddRot ? img.width : img.height;
 
+  // Cover-fit into 1080x1080, then apply zoom & pan
+  const coverScale = Math.max(SIZE / effW, SIZE / effH) * Math.max(1, tr.zoom);
+
+  ctx.save();
+  ctx.fillStyle = '#14110f';
+  ctx.fillRect(0, 0, SIZE, SIZE);
+  ctx.translate(SIZE / 2 + tr.panX * SIZE, SIZE / 2 + tr.panY * SIZE);
+  ctx.rotate(rotRad);
+  ctx.scale(coverScale, coverScale);
+  ctx.drawImage(img, -img.width / 2, -img.height / 2);
+  ctx.restore();
+
+  const rects: DrawnBoxRect[] = [];
+
+  // 1. Price + Product Code Badge
   if (opts.showBadge !== false) {
-    const baseUnit = Math.max(24, Math.round(Math.min(w, h) * 0.045));
-    const padX = Math.round(baseUnit * 0.75);
-    const padY = Math.round(baseUnit * 0.55);
-    const margin = Math.round(baseUnit * 0.65);
+    const bScale = opts.badgeScale ?? 1.0;
+    const baseUnit = Math.round(48 * bScale);
+    const padX = Math.round(baseUnit * 0.7);
+    const padY = Math.round(baseUnit * 0.5);
 
     const effectivePrice =
       opts.displayPrice && opts.displayPrice > 0
@@ -92,8 +149,10 @@ export async function renderStampedImage(
         ? opts.salePrice
         : null;
 
-    const codeText = `CODE: ${opts.code}`;
-    const priceText = effectivePrice ? `₹${Math.round(effectivePrice)}` : '';
+    // Bigger, prominent Product Code
+    const codeText = opts.code.trim() || 'SC001';
+    const shippingSuffix = opts.priceIncludesShipping ? '' : ' +$';
+    const priceText = effectivePrice ? `₹${Math.round(effectivePrice)}${shippingSuffix}` : '';
     const hasOfferMrp = Boolean(
       opts.mrpPrice && effectivePrice && opts.mrpPrice > effectivePrice
     );
@@ -102,9 +161,9 @@ export async function renderStampedImage(
       ? opts.offerTag.trim()
       : opts.priceIncludesShipping
       ? 'Free Shipping'
-      : '+ Shipping';
+      : '';
 
-    const codeFont = `700 ${Math.round(baseUnit * 0.68)}px system-ui, -apple-system, sans-serif`;
+    const codeFont = `800 ${Math.round(baseUnit * 0.92)}px system-ui, -apple-system, sans-serif`;
     const priceFont = `800 ${Math.round(baseUnit * 1.15)}px system-ui, -apple-system, sans-serif`;
     const mrpFont = `600 ${Math.round(baseUnit * 0.68)}px system-ui, -apple-system, sans-serif`;
     const subFont = `700 ${Math.round(baseUnit * 0.52)}px system-ui, -apple-system, sans-serif`;
@@ -114,54 +173,54 @@ export async function renderStampedImage(
     ctx.font = priceFont;
     const priceW = priceText ? ctx.measureText(priceText).width : 0;
     ctx.font = mrpFont;
-    const mrpW = mrpText ? ctx.measureText(mrpText).width + 10 : 0;
+    const mrpW = mrpText ? ctx.measureText(mrpText).width + 12 : 0;
     ctx.font = subFont;
     const subW = subTag ? ctx.measureText(subTag).width : 0;
 
     const contentW = Math.max(codeW, priceW + mrpW, subW);
     const boxW = Math.round(contentW + padX * 2);
-    const line1H = Math.round(baseUnit * 0.85);
-    const line2H = priceText ? Math.round(baseUnit * 1.35) : 0;
-    const line3H = subTag ? Math.round(baseUnit * 0.75) : 0;
+    const line1H = Math.round(baseUnit * 1.08);
+    const line2H = priceText ? Math.round(baseUnit * 1.32) : 0;
+    const line3H = subTag ? Math.round(baseUnit * 0.72) : 0;
     const boxH = Math.round(padY * 2 + line1H + line2H + line3H);
 
-    const corner = opts.corner || 'bottom-left';
-    const bx = corner.includes('right') ? w - boxW - margin : margin;
-    const by = corner.includes('top') ? margin : h - boxH - margin;
+    const rawX = (opts.badgeX ?? 0.04) * SIZE;
+    const rawY = (opts.badgeY ?? 0.74) * SIZE;
+    const bx = Math.max(8, Math.min(SIZE - boxW - 8, rawX));
+    const by = Math.max(8, Math.min(SIZE - boxH - 8, rawY));
 
-    // High-contrast dark card with gold accent border
     ctx.save();
-    ctx.fillStyle = 'rgba(20, 17, 15, 0.88)';
-    drawRoundedRect(ctx, bx, by, boxW, boxH, Math.round(baseUnit * 0.45));
+    ctx.fillStyle = 'rgba(20, 17, 15, 0.90)';
+    drawRoundedRect(ctx, bx, by, boxW, boxH, Math.round(baseUnit * 0.42));
     ctx.fill();
-    ctx.lineWidth = 2;
+    ctx.lineWidth = Math.max(2, Math.round(2.5 * bScale));
     ctx.strokeStyle = '#d4af37';
     ctx.stroke();
 
     let curY = by + padY;
     ctx.textBaseline = 'top';
 
-    // Line 1: Code
+    // Product Code (larger & bold)
     ctx.font = codeFont;
     ctx.fillStyle = '#f5d77f';
     ctx.fillText(codeText, bx + padX, curY);
     curY += line1H;
 
-    // Line 2: Sale Price + struck-through MRP
+    // Price (+$ if +Shipping) + struck-through MRP
     if (priceText) {
       ctx.font = priceFont;
       ctx.fillStyle = '#ffffff';
       ctx.fillText(priceText, bx + padX, curY);
 
       if (mrpText) {
-        const mrpX = bx + padX + priceW + 10;
-        const mrpY = curY + Math.round(baseUnit * 0.35);
+        const mrpX = bx + padX + priceW + 12;
+        const mrpY = curY + Math.round(baseUnit * 0.36);
         ctx.font = mrpFont;
         ctx.fillStyle = '#a8a29e';
         ctx.fillText(mrpText, mrpX, mrpY);
         const actualMrpW = ctx.measureText(mrpText).width;
         ctx.strokeStyle = '#ef4444';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = Math.max(2, Math.round(2.5 * bScale));
         ctx.beginPath();
         ctx.moveTo(mrpX - 2, mrpY + Math.round(baseUnit * 0.34));
         ctx.lineTo(mrpX + actualMrpW + 2, mrpY + Math.round(baseUnit * 0.34));
@@ -170,14 +229,81 @@ export async function renderStampedImage(
       curY += line2H;
     }
 
-    // Line 3: Shipping / Offer tag
     if (subTag) {
       ctx.font = subFont;
       ctx.fillStyle = opts.priceIncludesShipping ? '#6ee7b7' : '#e7e5e4';
       ctx.fillText(subTag, bx + padX, curY + 2);
     }
     ctx.restore();
+
+    rects.push({ kind: 'badge', x: bx, y: by, w: boxW, h: boxH });
   }
+
+  // 2. Custom Text Boxes (Black, Brand Brown+Gold, Red)
+  for (const tb of opts.customBoxes || []) {
+    const text = tb.text.trim();
+    if (!text) continue;
+
+    const tScale = tb.scale ?? 1.0;
+    const fontSize = Math.round(36 * tScale);
+    const lineHeight = Math.round(fontSize * 1.28);
+    const padX = Math.round(fontSize * 0.75);
+    const padY = Math.round(fontSize * 0.45);
+    const font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
+
+    ctx.font = font;
+    const lines = text.split('\n');
+    let maxW = 0;
+    for (const l of lines) {
+      maxW = Math.max(maxW, ctx.measureText(l).width);
+    }
+    const boxW = Math.round(maxW + padX * 2);
+    const boxH = Math.round(lines.length * lineHeight + padY * 2);
+
+    const bx = Math.max(8, Math.min(SIZE - boxW - 8, tb.x * SIZE));
+    const by = Math.max(8, Math.min(SIZE - boxH - 8, tb.y * SIZE));
+
+    ctx.save();
+    if (tb.preset === 'brand') {
+      ctx.fillStyle = 'rgba(72, 46, 22, 0.94)'; // dark golden-brown
+      drawRoundedRect(ctx, bx, by, boxW, boxH, Math.round(18 * tScale));
+      ctx.fill();
+      ctx.lineWidth = Math.max(2, Math.round(3 * tScale));
+      ctx.strokeStyle = '#d4af37';
+      ctx.stroke();
+    } else if (tb.preset === 'red') {
+      ctx.fillStyle = 'rgba(204, 28, 28, 0.94)';
+      drawRoundedRect(ctx, bx, by, boxW, boxH, Math.round(18 * tScale));
+      ctx.fill();
+    } else {
+      // 'black'
+      ctx.fillStyle = 'rgba(18, 16, 15, 0.92)';
+      drawRoundedRect(ctx, bx, by, boxW, boxH, Math.round(18 * tScale));
+      ctx.fill();
+    }
+
+    ctx.font = font;
+    ctx.fillStyle = '#ffffff';
+    ctx.textBaseline = 'top';
+    lines.forEach((l, idx) => {
+      ctx.fillText(l, bx + padX, by + padY + idx * lineHeight);
+    });
+    ctx.restore();
+
+    rects.push({ kind: 'textbox', id: tb.id, x: bx, y: by, w: boxW, h: boxH });
+  }
+
+  return rects;
+}
+
+export async function renderStampedImage(
+  sourceFile: File | Blob,
+  opts: StampOptions,
+  outputFilename = 'status-photo.jpg'
+): Promise<StampedImageResult> {
+  const img = await loadImageFromFile(sourceFile);
+  const canvas = document.createElement('canvas');
+  drawStampedToCanvas(canvas, img, opts);
 
   // Export JPEG, stepping quality down if > 250 KB
   let quality = 0.82;
@@ -194,7 +320,7 @@ export async function renderStampedImage(
     dataUrl,
     file,
     sizeKb: Math.round(blob.size / 1024),
-    width: w,
-    height: h,
+    width: canvas.width,
+    height: canvas.height,
   };
 }

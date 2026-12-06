@@ -121,13 +121,19 @@ export function drawStampedToCanvas(
   const effW = isOddRot ? img.height : img.width;
   const effH = isOddRot ? img.width : img.height;
 
-  // Cover-fit into 1080x1080, then apply zoom & pan
+  // Cover-fit into 1080x1080, then apply zoom & clamped pan so no black borders appear
   const coverScale = Math.max(SIZE / effW, SIZE / effH) * Math.max(1, tr.zoom);
+  const drawnW = effW * coverScale;
+  const drawnH = effH * coverScale;
+  const maxPanX = Math.max(0, (drawnW - SIZE) / (2 * SIZE));
+  const maxPanY = Math.max(0, (drawnH - SIZE) / (2 * SIZE));
+  const clampedPanX = Math.max(-maxPanX, Math.min(maxPanX, tr.panX));
+  const clampedPanY = Math.max(-maxPanY, Math.min(maxPanY, tr.panY));
 
   ctx.save();
   ctx.fillStyle = '#14110f';
   ctx.fillRect(0, 0, SIZE, SIZE);
-  ctx.translate(SIZE / 2 + tr.panX * SIZE, SIZE / 2 + tr.panY * SIZE);
+  ctx.translate(SIZE / 2 + clampedPanX * SIZE, SIZE / 2 + clampedPanY * SIZE);
   ctx.rotate(rotRad);
   ctx.scale(coverScale, coverScale);
   ctx.drawImage(img, -img.width / 2, -img.height / 2);

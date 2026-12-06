@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Camera,
@@ -8,6 +8,7 @@ import {
   Download,
   Loader2,
   Lock,
+  Maximize2,
   Move,
   Plus,
   Printer,
@@ -46,9 +47,17 @@ export default function StockInPage() {
   const [name, setName] = useState('');
   const [salePrice, setSalePrice] = useState('');
   const [mrpPrice, setMrpPrice] = useState('');
-  const [displayPrice, setDisplayPrice] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [priceIncludesShipping, setPriceIncludesShipping] = useState(false);
+
+  // Linked Title Box in upper section of image
+  const [addTitleToImage, setAddTitleToImage] = useState(false);
+  const [titleBoxPos, setTitleBoxPos] = useState<{ x: number; y: number; scale: number; preset: TextBoxPreset }>({
+    x: 0.04,
+    y: 0.04,
+    scale: 1.0,
+    preset: 'brand',
+  });
 
   // Interactive Photo Transform (Rotate, Zoom, Pan/Crop)
   const [transform, setTransform] = useState<ImageTransform>({
@@ -64,10 +73,25 @@ export default function StockInPage() {
   const [badgeX, setBadgeX] = useState(0.04);
   const [badgeY, setBadgeY] = useState(0.72);
   const [badgeScale, setBadgeScale] = useState(1.0);
-  const [offerTag, setOfferTag] = useState('');
 
-  // Custom Text Boxes (Black, Brand Brown+Gold, Red)
+  // Extra Custom Text Boxes (Black, Brand Brown+Gold, Red)
   const [customBoxes, setCustomBoxes] = useState<CustomTextBox[]>([]);
+
+  // Combine linked Title Box (if enabled) + custom text boxes
+  const allTextBoxes = useMemo<CustomTextBox[]>(() => {
+    const list: CustomTextBox[] = [];
+    if (addTitleToImage && name.trim()) {
+      list.push({
+        id: '__title__',
+        text: name.trim(),
+        preset: titleBoxPos.preset,
+        x: titleBoxPos.x,
+        y: titleBoxPos.y,
+        scale: titleBoxPos.scale,
+      });
+    }
+    return [...list, ...customBoxes];
+  }, [addTitleToImage, name, titleBoxPos, customBoxes]);
 
   // Live Canvas & Pointer Gesture Refs
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -138,40 +162,35 @@ export default function StockInPage() {
     };
   }, [files, selectedIdx]);
 
-  // 60fps Canvas Redraw whenever transform, badge, or text boxes change
+  // 60fps Canvas Redraw
   useEffect(() => {
     if (!canvasRef.current || !loadedImg) return;
     hitRectsRef.current = drawStampedToCanvas(canvasRef.current, loadedImg, {
       code: sku.trim().toUpperCase() || 'SC001',
       salePrice: salePrice ? Number(salePrice) : null,
       mrpPrice: mrpPrice ? Number(mrpPrice) : null,
-      displayPrice: displayPrice ? Number(displayPrice) : null,
       priceIncludesShipping,
-      offerTag,
       showBadge,
       badgeX,
       badgeY,
       badgeScale,
       transform,
-      customBoxes,
+      customBoxes: allTextBoxes,
     });
   }, [
     loadedImg,
     sku,
     salePrice,
     mrpPrice,
-    displayPrice,
     priceIncludesShipping,
-    offerTag,
     showBadge,
     badgeX,
     badgeY,
     badgeScale,
     transform,
-    customBoxes,
+    allTextBoxes,
   ]);
 
-  // Convert client pointer position to 1080x1080 canvas coordinates
   const getCanvasPoint = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return { cx: 0, cy: 0 };
@@ -188,7 +207,6 @@ export default function StockInPage() {
     canvas.setPointerCapture(e.pointerId);
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    // 2 fingers -> pinch zoom (only when unlocked)
     if (pointersRef.current.size === 2) {
       if (imageLocked) return;
       const pts = Array.from(pointersRef.current.values());
@@ -201,7 +219,6 @@ export default function StockInPage() {
 
     if (pointersRef.current.size === 1) {
       const { cx, cy } = getCanvasPoint(e.clientX, e.clientY);
-      // Hit-test topmost boxes first (reverse order)
       const rects = hitRectsRef.current;
       for (let i = rects.length - 1; i >= 0; i--) {
         const r = rects[i];
@@ -217,6 +234,17 @@ export default function StockInPage() {
             return;
           }
           if (r.kind === 'textbox' && r.id) {
+            if (r.id === '__title__') {
+              dragTargetRef.current = {
+                kind: 'textbox',
+                id: '__title__',
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: titleBoxPos.x,
+                origY: titleBoxPos.y,
+              };
+              return;
+            }
             const tb = customBoxes.find((b) => b.id === r.id);
             if (tb) {
               dragTargetRef.current = {
@@ -233,7 +261,6 @@ export default function StockInPage() {
         }
       }
 
-      // Otherwise pan the photo (only when unlocked)
       if (!imageLocked) {
         dragTargetRef.current = {
           kind: 'photo',
@@ -251,7 +278,6 @@ export default function StockInPage() {
     if (!canvas || !pointersRef.current.has(e.pointerId)) return;
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    // Pinch zoom with 2 fingers
     if (pointersRef.current.size === 2 && pinchStartDistRef.current) {
       const pts = Array.from(pointersRef.current.values());
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -271,18 +297,26 @@ export default function StockInPage() {
       setBadgeX(Math.max(0, Math.min(0.85, drag.origX + dx)));
       setBadgeY(Math.max(0, Math.min(0.9, drag.origY + dy)));
     } else if (drag.kind === 'textbox' && drag.id) {
-      const targetId = drag.id;
-      setCustomBoxes((prev) =>
-        prev.map((b) =>
-          b.id === targetId
-            ? {
-                ...b,
-                x: Math.max(0, Math.min(0.85, drag.origX + dx)),
-                y: Math.max(0, Math.min(0.9, drag.origY + dy)),
-              }
-            : b
-        )
-      );
+      if (drag.id === '__title__') {
+        setTitleBoxPos((prev) => ({
+          ...prev,
+          x: Math.max(0, Math.min(0.85, drag.origX + dx)),
+          y: Math.max(0, Math.min(0.9, drag.origY + dy)),
+        }));
+      } else {
+        const targetId = drag.id;
+        setCustomBoxes((prev) =>
+          prev.map((b) =>
+            b.id === targetId
+              ? {
+                  ...b,
+                  x: Math.max(0, Math.min(0.85, drag.origX + dx)),
+                  y: Math.max(0, Math.min(0.9, drag.origY + dy)),
+                }
+              : b
+          )
+        );
+      }
     } else if (drag.kind === 'photo') {
       setTransform((prev) => ({
         ...prev,
@@ -294,25 +328,28 @@ export default function StockInPage() {
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     pointersRef.current.delete(e.pointerId);
-    if (pointersRef.current.size < 2) {
-      pinchStartDistRef.current = null;
-    }
-    if (pointersRef.current.size === 0) {
-      dragTargetRef.current = null;
-    }
+    if (pointersRef.current.size < 2) pinchStartDistRef.current = null;
+    if (pointersRef.current.size === 0) dragTargetRef.current = null;
   };
 
   const handleRotate = () => {
     setTransform((prev) => ({ ...prev, rotation: (prev.rotation + 90) % 360 }));
   };
 
+  const handleFitScreen = () => {
+    setTransform((prev) => ({ ...prev, zoom: 1, panX: 0, panY: 0 }));
+  };
+
   const handleAddTextBox = () => {
+    const defaultText = !addTitleToImage && customBoxes.length === 0 && name.trim()
+      ? name.trim()
+      : 'Limited Stock';
     const newBox: CustomTextBox = {
       id: `tb_${Date.now()}`,
-      text: 'Limited Stock',
-      preset: 'brand',
-      x: 0.06,
-      y: 0.08 + (customBoxes.length % 3) * 0.1,
+      text: defaultText,
+      preset: 'black',
+      x: 0.05,
+      y: 0.14 + (customBoxes.length % 3) * 0.1,
       scale: 1.0,
     };
     setCustomBoxes((prev) => [...prev, newBox]);
@@ -348,6 +385,10 @@ export default function StockInPage() {
 
   const handleSave = async (availability: 'available' | 'hidden') => {
     setError(null);
+    if (!name.trim()) {
+      setError('Please enter a Product Name / Title.');
+      return;
+    }
     const numPrice = Number(salePrice);
     if (!salePrice || isNaN(numPrice) || numPrice <= 0) {
       setError('Please enter a valid Selling Price.');
@@ -374,15 +415,13 @@ export default function StockInPage() {
               code: cleanSku,
               salePrice: numPrice,
               mrpPrice: mrpPrice ? Number(mrpPrice) : null,
-              displayPrice: displayPrice ? Number(displayPrice) : null,
               priceIncludesShipping,
-              offerTag,
               showBadge,
               badgeX,
               badgeY,
               badgeScale,
               transform: i === selectedIdx ? transform : { rotation: 0, zoom: 1, panX: 0, panY: 0 },
-              customBoxes,
+              customBoxes: allTextBoxes,
             },
             `${cleanSku}-${i + 1}.jpg`
           );
@@ -445,7 +484,7 @@ export default function StockInPage() {
         });
         return;
       } catch {
-        // fallback to download
+        // fallback
       }
     }
     handleDownloadImages(filesToShare);
@@ -471,10 +510,9 @@ export default function StockInPage() {
     setName('');
     setSalePrice('');
     setMrpPrice('');
-    setDisplayPrice('');
     setQuantity('1');
-    setOfferTag('');
     setCustomBoxes([]);
+    setAddTitleToImage(false);
     setTransform({ rotation: 0, zoom: 1, panX: 0, panY: 0 });
     setSavedRecord(null);
     setError(null);
@@ -482,411 +520,287 @@ export default function StockInPage() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-serif text-2xl font-bold text-charcoal flex items-center gap-2">
-            <Camera className="w-6 h-6 text-gold" />
-            Stock In &amp; Status Formatter
+    <div className="max-w-6xl mx-auto space-y-4">
+      {/* Compact Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Camera className="w-5 h-5 text-gold" />
+          <h1 className="font-serif text-xl sm:text-2xl font-bold text-charcoal">
+            Stock In &amp; Status Studio
           </h1>
-          <p className="text-xs sm:text-sm text-charcoal-light mt-0.5">
-            Rotate, pinch-zoom to crop, drag &amp; resize price/code boxes, add custom text, and publish live.
-          </p>
         </div>
 
         <Link
           href="/admin/stock-in/list"
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-border-warm text-xs sm:text-sm font-semibold text-charcoal hover:bg-ivory transition-colors shadow-2xs"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-border-warm text-xs font-semibold text-charcoal hover:bg-ivory shadow-2xs"
         >
-          <Printer className="w-4 h-4 text-gold" />
-          Receiving List &amp; A4 Barcodes
+          <Printer className="w-3.5 h-3.5 text-gold" />
+          Receiving &amp; Barcodes
         </Link>
       </div>
 
       {/* Post-Save Success Card */}
       {savedRecord && (
-        <div className="bg-emerald-50 border-2 border-emerald-300 rounded-3xl p-5 space-y-4 shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                <CheckCircle2 className="w-6 h-6" />
-              </div>
-              <div>
-                <h2 className="font-serif text-lg font-bold text-emerald-950">
-                  Saved {savedRecord.product.sku} ({savedRecord.items.length} piece
-                  {savedRecord.items.length === 1 ? '' : 's'})
-                </h2>
-                <p className="text-xs text-emerald-800">
-                  Status:{' '}
-                  <strong>
-                    {savedRecord.product.availability === 'available'
-                      ? 'Published Live on Catalog'
-                      : 'Saved as Draft (Hidden)'}
-                  </strong>{' '}
-                  • Piece codes:{' '}
-                  <span className="font-mono font-semibold">
-                    {savedRecord.items.map((i) => i.item_code).join(', ')}
-                  </span>
-                </p>
-              </div>
+        <div className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-4 space-y-3 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-serif text-base font-bold text-emerald-950">
+                ✓ Saved {savedRecord.product.sku} ({savedRecord.items.length} piece
+                {savedRecord.items.length === 1 ? '' : 's'})
+              </h2>
+              <p className="text-xs text-emerald-800">
+                {savedRecord.product.availability === 'available' ? 'Published Live' : 'Saved Draft'} •{' '}
+                <span className="font-mono font-semibold">
+                  {savedRecord.items.map((i) => i.item_code).join(', ')}
+                </span>
+              </p>
             </div>
 
             <button
               type="button"
               onClick={handleReset}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-charcoal text-white text-xs font-semibold hover:bg-charcoal/90 cursor-pointer"
+              className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-charcoal text-white text-xs font-semibold cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
-              Add Next Product
+              <Plus className="w-3.5 h-3.5" />
+              Next Product
             </button>
           </div>
 
-          <div className="flex flex-wrap gap-2.5">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() =>
-                handleShareToWhatsApp(savedRecord.stampedFiles.map((s) => s.file))
-              }
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs sm:text-sm font-bold hover:bg-emerald-700 cursor-pointer shadow-xs"
+              onClick={() => handleShareToWhatsApp(savedRecord.stampedFiles.map((s) => s.file))}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
             >
-              <Share2 className="w-4 h-4" />
-              Share to WhatsApp Status
+              <Share2 className="w-3.5 h-3.5" />
+              Share to Status
             </button>
-
             <button
               type="button"
-              onClick={() =>
-                handleDownloadImages(savedRecord.stampedFiles.map((s) => s.file))
-              }
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-xs sm:text-sm font-semibold hover:bg-emerald-100/60 cursor-pointer"
+              onClick={() => handleDownloadImages(savedRecord.stampedFiles.map((s) => s.file))}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-xs font-semibold cursor-pointer"
             >
-              <Download className="w-4 h-4" />
-              Download Formatted Photo
+              <Download className="w-3.5 h-3.5" />
+              Download Photo
             </button>
-
             <Link
               href={`/admin/stock-in/list?product_id=${savedRecord.product.id}`}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gold text-charcoal text-xs sm:text-sm font-bold hover:bg-gold/90 shadow-xs"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gold text-charcoal text-xs font-bold"
             >
-              <Printer className="w-4 h-4" />
-              Print Barcodes ({savedRecord.items.length})
+              <Printer className="w-3.5 h-3.5" />
+              Print Barcodes
             </Link>
           </div>
         </div>
       )}
 
-      {/* Main 2-column Studio */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Interactive WhatsApp-Style Canvas Editor */}
-        <div className="lg:col-span-6 space-y-4">
-          <div className="bg-white rounded-3xl border border-border-warm p-4 sm:p-5 space-y-3.5 shadow-2xs">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-gold">
-                1. Interactive Status Editor
-              </span>
-              {loadedImg && (
-                <span className="text-[11px] text-charcoal-light inline-flex items-center gap-1">
-                  <Move className="w-3 h-3 text-gold" />
-                  Drag boxes to move • Pinch/drag photo to crop
-                </span>
-              )}
-            </div>
-
-            {/* Interactive Canvas Viewport */}
-            <div className="relative aspect-square w-full rounded-2xl bg-charcoal/5 border-2 border-dashed border-border-warm flex items-center justify-center overflow-hidden">
-              {loadedImg ? (
-                <canvas
-                  ref={canvasRef}
-                  onPointerDown={handlePointerDown}
-                  onPointerMove={handlePointerMove}
-                  onPointerUp={handlePointerUp}
-                  onPointerCancel={handlePointerUp}
-                  style={{ touchAction: imageLocked ? 'pan-y' : 'none' }}
-                  className={`w-full h-full object-contain select-none ${
-                    imageLocked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
-                  }`}
-                />
-              ) : (
-                <label className="cursor-pointer flex flex-col items-center justify-center p-8 text-center w-full h-full hover:bg-gold/5 transition-colors">
-                  <Upload className="w-10 h-10 text-gold mb-2" />
-                  <span className="text-sm font-semibold text-charcoal">
-                    Tap to select vendor photos or take a picture
-                  </span>
-                  <span className="text-xs text-charcoal-light mt-1">
-                    Multiple photos supported • Auto-compressed under 250 KB
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    onChange={handleFileSelect}
-                    className="hidden"
-                  />
-                </label>
-              )}
-            </div>
-
-            {/* Rotate, Zoom & Lock Toolbar */}
+      {/* One-Screen Layout: Sticky Image Preview on Top (Mobile) / Left (Desktop) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* LEFT / TOP STICKY PREVIEW */}
+        <div className="lg:col-span-5 sticky top-14 md:top-4 z-20 bg-white rounded-3xl border border-border-warm p-3 sm:p-4 space-y-2.5 shadow-sm">
+          <div className="flex items-center justify-between text-[11px] text-charcoal-light">
+            <span className="font-bold uppercase tracking-wider text-gold">Live Preview</span>
             {loadedImg && (
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-2.5 bg-ivory/70 p-2.5 rounded-2xl border border-border-warm">
-                  <button
-                    type="button"
-                    disabled={imageLocked}
-                    onClick={handleRotate}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-border-warm text-xs font-semibold text-charcoal hover:bg-ivory cursor-pointer disabled:opacity-40"
-                  >
-                    <RotateCw className="w-3.5 h-3.5 text-gold" />
-                    Rotate ({transform.rotation}°)
-                  </button>
+              <span className="inline-flex items-center gap-1">
+                <Move className="w-3 h-3 text-gold" />
+                Drag boxes • {imageLocked ? 'Locked' : 'Pinch/drag photo'}
+              </span>
+            )}
+          </div>
 
-                  <div className="flex items-center gap-2 flex-1 min-w-[130px]">
-                    <ZoomIn className="w-3.5 h-3.5 text-gold shrink-0" />
-                    <input
-                      type="range"
-                      min={1}
-                      max={3.5}
-                      step={0.05}
-                      disabled={imageLocked}
-                      value={transform.zoom}
-                      onChange={(e) =>
-                        setTransform((prev) => ({ ...prev, zoom: Number(e.target.value) }))
-                      }
-                      className="w-full accent-amber-600 disabled:opacity-40"
-                    />
-                    <span className="text-[11px] font-mono text-charcoal-light w-10 text-right">
-                      {transform.zoom.toFixed(1)}×
-                    </span>
-                  </div>
+          {/* Compact Canvas Viewport so details fit on the same screen */}
+          <div className="relative mx-auto w-full max-w-[300px] sm:max-w-[360px] lg:max-w-none aspect-square rounded-2xl bg-charcoal/5 border-2 border-dashed border-border-warm flex items-center justify-center overflow-hidden">
+            {loadedImg ? (
+              <canvas
+                ref={canvasRef}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                style={{ touchAction: imageLocked ? 'pan-y' : 'none' }}
+                className={`w-full h-full object-contain select-none ${
+                  imageLocked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
+                }`}
+              />
+            ) : (
+              <label className="cursor-pointer flex flex-col items-center justify-center p-6 text-center w-full h-full hover:bg-gold/5 transition-colors">
+                <Upload className="w-9 h-9 text-gold mb-2" />
+                <span className="text-xs sm:text-sm font-semibold text-charcoal">
+                  Tap to select vendor photos
+                </span>
+                <span className="text-[11px] text-charcoal-light mt-0.5">
+                  Multi-photo supported • &lt;250 KB
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handleFileSelect}
+                  className="hidden"
+                />
+              </label>
+            )}
+          </div>
 
-                  <button
-                    type="button"
-                    disabled={imageLocked}
-                    onClick={() => setTransform({ rotation: 0, zoom: 1, panX: 0, panY: 0 })}
-                    className="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-charcoal-light hover:text-charcoal hover:bg-white border border-transparent hover:border-border-warm cursor-pointer disabled:opacity-40"
-                  >
-                    Reset
-                  </button>
-                </div>
-
-                {/* Lock Image Button below Zoom */}
+          {/* Rotate, Zoom, Fit Screen & Lock */}
+          {loadedImg && (
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 bg-ivory/80 p-1.5 rounded-xl border border-border-warm">
                 <button
                   type="button"
-                  onClick={() => setImageLocked((prev) => !prev)}
-                  className={`w-full py-2 px-3.5 rounded-xl text-xs font-bold border flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-                    imageLocked
-                      ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
-                      : 'bg-white text-charcoal border-border-warm hover:bg-ivory'
-                  }`}
+                  disabled={imageLocked}
+                  onClick={handleRotate}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-border-warm text-[11px] font-semibold text-charcoal cursor-pointer disabled:opacity-40"
                 >
-                  {imageLocked ? (
-                    <>
-                      <Lock className="w-3.5 h-3.5" />
-                      <span>Image Locked (Tap to Unlock • Safe to Scroll)</span>
-                    </>
-                  ) : (
-                    <>
-                      <Unlock className="w-3.5 h-3.5 text-gold" />
-                      <span>Lock Image Position (Prevent Moving While Scrolling)</span>
-                    </>
-                  )}
+                  <RotateCw className="w-3 h-3 text-gold" />
+                  {transform.rotation}°
                 </button>
-              </div>
-            )}
 
-            {/* Thumbnails + Add More */}
-            {files.length > 0 && (
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                {files.map((f, idx) => (
-                  <div
-                    key={`${f.name}-${idx}`}
-                    onClick={() => setSelectedIdx(idx)}
-                    className={`relative shrink-0 w-14 h-14 rounded-xl border-2 overflow-hidden cursor-pointer ${
-                      selectedIdx === idx ? 'border-gold ring-2 ring-gold/30' : 'border-border-warm'
-                    }`}
-                  >
-                    <img
-                      src={URL.createObjectURL(f)}
-                      alt={f.name}
-                      className="w-full h-full object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeFile(idx);
-                      }}
-                      className="absolute top-0.5 right-0.5 p-0.5 rounded bg-black/70 text-white hover:bg-red-600"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
-
-                <label className="shrink-0 w-14 h-14 rounded-xl border-2 border-dashed border-gold/50 flex flex-col items-center justify-center text-gold hover:bg-gold/5 cursor-pointer text-[10px] font-semibold">
-                  <Plus className="w-4 h-4" />
-                  Add
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    onChange={handleFileSelect}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-            )}
-
-            {/* Price Badge Controls */}
-            <div className="pt-2 border-t border-border-warm space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-charcoal flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-gold" />
-                  Price &amp; Code Box (Drag on photo)
-                </span>
-                <label className="inline-flex items-center gap-1.5 text-xs text-charcoal cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showBadge}
-                    onChange={(e) => setShowBadge(e.target.checked)}
-                    className="rounded border-border-warm"
-                  />
-                  Show Price Box
-                </label>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5 items-center">
-                <div>
-                  <label className="block text-[11px] font-semibold text-charcoal-light mb-1">
-                    Status Label Price (₹)
-                  </label>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    placeholder={salePrice || 'Same as Sale Price'}
-                    value={displayPrice}
-                    onChange={(e) => setDisplayPrice(e.target.value)}
-                    className="w-full px-3 py-1.5 text-sm rounded-xl border border-border-warm bg-ivory/40 focus:outline-none focus:border-gold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-charcoal-light mb-1">
-                    Price Box Size ({Math.round(badgeScale * 100)}%)
-                  </label>
+                <div className="flex items-center gap-1.5 flex-1 min-w-[100px] px-1">
+                  <ZoomIn className="w-3.5 h-3.5 text-gold shrink-0" />
                   <input
                     type="range"
-                    min={0.6}
-                    max={1.8}
+                    min={1}
+                    max={3.5}
                     step={0.05}
-                    value={badgeScale}
-                    onChange={(e) => setBadgeScale(Number(e.target.value))}
-                    className="w-full accent-amber-600"
+                    disabled={imageLocked}
+                    value={transform.zoom}
+                    onChange={(e) =>
+                      setTransform((prev) => ({ ...prev, zoom: Number(e.target.value) }))
+                    }
+                    className="w-full accent-amber-600 disabled:opacity-40"
                   />
                 </div>
-              </div>
-            </div>
 
-            {/* Custom Text Box Tool (Black, Brand Brown+Gold, Red) */}
-            <div className="pt-2 border-t border-border-warm space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-charcoal flex items-center gap-1.5">
-                  <Type className="w-3.5 h-3.5 text-gold" />
-                  Custom Text Boxes (Drag anywhere)
-                </span>
                 <button
                   type="button"
-                  onClick={handleAddTextBox}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-charcoal text-white text-xs font-semibold hover:bg-charcoal/90 cursor-pointer"
+                  disabled={imageLocked}
+                  onClick={handleFitScreen}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-border-warm text-[11px] font-semibold text-charcoal hover:bg-ivory cursor-pointer disabled:opacity-40"
+                  title="Fit image to remove any black spaces"
                 >
-                  <Plus className="w-3.5 h-3.5 text-gold" />
-                  Add Text Box
+                  <Maximize2 className="w-3 h-3 text-gold" />
+                  Fit Screen
                 </button>
               </div>
 
-              {customBoxes.map((tb) => (
+              <button
+                type="button"
+                onClick={() => setImageLocked((prev) => !prev)}
+                className={`w-full py-1.5 px-3 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  imageLocked
+                    ? 'bg-emerald-600 text-white border-emerald-700'
+                    : 'bg-white text-charcoal border-border-warm hover:bg-ivory'
+                }`}
+              >
+                {imageLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3 text-gold" />}
+                <span>{imageLocked ? 'Image Locked (Tap to Unlock)' : 'Lock Image Position'}</span>
+              </button>
+            </div>
+          )}
+
+          {/* Thumbnails */}
+          {files.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {files.map((f, idx) => (
                 <div
-                  key={tb.id}
-                  className="p-2.5 rounded-2xl bg-ivory/70 border border-border-warm space-y-2"
+                  key={`${f.name}-${idx}`}
+                  onClick={() => setSelectedIdx(idx)}
+                  className={`relative shrink-0 w-11 h-11 rounded-lg border-2 overflow-hidden cursor-pointer ${
+                    selectedIdx === idx ? 'border-gold ring-1 ring-gold' : 'border-border-warm'
+                  }`}
                 >
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={tb.text}
-                      onChange={(e) => updateTextBox(tb.id, { text: e.target.value })}
-                      placeholder="Type custom note..."
-                      className="flex-1 px-3 py-1.5 text-xs sm:text-sm rounded-xl border border-border-warm bg-white focus:outline-none focus:border-gold"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeTextBox(tb.id)}
-                      className="p-1.5 rounded-xl text-red-600 hover:bg-red-50 cursor-pointer"
-                      title="Delete text box"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    {/* 3 Brand Color Presets */}
-                    <div className="flex items-center gap-1.5">
-                      {(
-                        [
-                          { id: 'black', label: 'Black', cls: 'bg-[#12100f] text-white border-gray-600' },
-                          { id: 'brand', label: 'Brown + Gold', cls: 'bg-[#482e16] text-white border-[#d4af37]' },
-                          { id: 'red', label: 'Red', cls: 'bg-[#cc1c1c] text-white border-red-400' },
-                        ] as Array<{ id: TextBoxPreset; label: string; cls: string }>
-                      ).map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => updateTextBox(tb.id, { preset: p.id })}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border-2 transition-all cursor-pointer ${
-                            p.cls
-                          } ${tb.preset === p.id ? 'ring-2 ring-gold scale-105' : 'opacity-70 hover:opacity-100'}`}
-                        >
-                          {p.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center gap-1.5 w-28">
-                      <span className="text-[10px] text-charcoal-light">Size</span>
-                      <input
-                        type="range"
-                        min={0.6}
-                        max={1.8}
-                        step={0.05}
-                        value={tb.scale}
-                        onChange={(e) => updateTextBox(tb.id, { scale: Number(e.target.value) })}
-                        className="w-full accent-amber-600"
-                      />
-                    </div>
-                  </div>
+                  <img
+                    src={URL.createObjectURL(f)}
+                    alt={f.name}
+                    className="w-full h-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeFile(idx);
+                    }}
+                    className="absolute top-0 right-0 p-0.5 bg-black/70 text-white"
+                  >
+                    <Trash2 className="w-2.5 h-2.5" />
+                  </button>
                 </div>
               ))}
+              <label className="shrink-0 w-11 h-11 rounded-lg border-2 border-dashed border-gold/50 flex items-center justify-center text-gold cursor-pointer">
+                <Plus className="w-4 h-4" />
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handleFileSelect}
+                  className="hidden"
+                />
+              </label>
             </div>
-          </div>
+          )}
         </div>
 
-        {/* Right: Pricing, Internal Qty, Details & Publish */}
-        <div className="lg:col-span-6 space-y-4">
-          <div className="bg-white rounded-3xl border border-border-warm p-4 sm:p-5 space-y-4 shadow-2xs">
-            <span className="block text-xs font-bold uppercase tracking-wider text-gold">
-              2. Pricing, Internal Stock &amp; Publish
-            </span>
-
+        {/* RIGHT / BOTTOM COMPACT DETAILS & FORMATTING */}
+        <div className="lg:col-span-7 space-y-3.5">
+          <div className="bg-white rounded-3xl border border-border-warm p-4 space-y-3.5 shadow-2xs">
             {error && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 font-medium">
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 font-medium">
                 {error}
               </div>
             )}
 
-            {/* Sale Price & MRP */}
-            <div className="grid grid-cols-2 gap-3">
+            {/* 1. Compulsory Product Name + "Add to Image" upper section option */}
+            <div>
+              <label className="block text-xs font-semibold text-charcoal mb-1">
+                Product Name / Title <span className="text-red-600">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Royal Polki Choker Set"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full px-3 py-2 text-sm rounded-xl border border-border-warm bg-white focus:outline-none focus:border-gold"
+              />
+              <div className="mt-1.5 flex items-center justify-between flex-wrap gap-2">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-charcoal cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={addTitleToImage}
+                    onChange={(e) => setAddTitleToImage(e.target.checked)}
+                    className="rounded border-border-warm accent-amber-600"
+                  />
+                  <span>Add title to upper section of image</span>
+                </label>
+                {addTitleToImage && (
+                  <div className="flex items-center gap-1">
+                    {(['black', 'brand', 'red'] as TextBoxPreset[]).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setTitleBoxPos((prev) => ({ ...prev, preset: p }))}
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                          p === 'black'
+                            ? 'bg-[#12100f] text-white border-gray-600'
+                            : p === 'brand'
+                            ? 'bg-[#482e16] text-white border-[#d4af37]'
+                            : 'bg-[#cc1c1c] text-white border-red-400'
+                        } ${titleBoxPos.preset === p ? 'ring-2 ring-gold' : 'opacity-65'}`}
+                      >
+                        {p === 'brand' ? 'Gold' : p}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 2. Synced Selling Price + MRP */}
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-xs font-semibold text-charcoal mb-1">
-                  Selling / Sale Price (₹) *
+                  Sale / Status Price (₹) <span className="text-red-600">*</span>
                 </label>
                 <input
                   type="number"
@@ -894,7 +808,7 @@ export default function StockInPage() {
                   placeholder="e.g. 499"
                   value={salePrice}
                   onChange={(e) => setSalePrice(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-lg font-bold rounded-xl border border-gold/50 bg-white focus:outline-none focus:ring-2 focus:ring-gold/30"
+                  className="w-full px-3 py-2 text-base font-bold rounded-xl border border-gold/60 bg-white focus:outline-none focus:ring-2 focus:ring-gold/30"
                 />
               </div>
 
@@ -905,39 +819,39 @@ export default function StockInPage() {
                 <input
                   type="number"
                   inputMode="numeric"
-                  placeholder="e.g. 799 (for offer)"
+                  placeholder="e.g. 799"
                   value={mrpPrice}
                   onChange={(e) => setMrpPrice(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-lg font-semibold rounded-xl border border-border-warm bg-ivory/40 focus:outline-none focus:border-gold"
+                  className="w-full px-3 py-2 text-base font-semibold rounded-xl border border-border-warm bg-ivory/40 focus:outline-none focus:border-gold"
                 />
               </div>
             </div>
 
-            {/* Shipping Toggle (+$ vs Free Ship) + Internal Quantity */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* 3. Shipping (+$) + Internal Quantity */}
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-xs font-semibold text-charcoal mb-1">
-                  Shipping Included?
+                  Shipping
                 </label>
-                <div className="grid grid-cols-2 gap-1.5 bg-ivory p-1 rounded-xl border border-border-warm">
+                <div className="grid grid-cols-2 gap-1 bg-ivory p-1 rounded-xl border border-border-warm">
                   <button
                     type="button"
                     onClick={() => setPriceIncludesShipping(false)}
-                    className={`py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
                       !priceIncludesShipping
-                        ? 'bg-charcoal text-white shadow-2xs'
-                        : 'text-charcoal-light hover:text-charcoal'
+                        ? 'bg-charcoal text-white'
+                        : 'text-charcoal-light'
                     }`}
                   >
-                    + Shipping (+$)
+                    + Ship (+$)
                   </button>
                   <button
                     type="button"
                     onClick={() => setPriceIncludesShipping(true)}
-                    className={`py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
                       priceIncludesShipping
-                        ? 'bg-emerald-600 text-white shadow-2xs'
-                        : 'text-charcoal-light hover:text-charcoal'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-charcoal-light'
                     }`}
                   >
                     Free Ship
@@ -947,7 +861,7 @@ export default function StockInPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-charcoal mb-1">
-                  Internal Quantity (Pieces) *
+                  Internal Quantity *
                 </label>
                 <input
                   type="number"
@@ -956,26 +870,13 @@ export default function StockInPage() {
                   max={200}
                   value={quantity}
                   onChange={(e) => setQuantity(e.target.value)}
-                  className="w-full px-3.5 py-2 text-base font-bold rounded-xl border border-border-warm bg-white focus:outline-none focus:border-gold"
+                  className="w-full px-3 py-1.5 text-base font-bold rounded-xl border border-border-warm bg-white focus:outline-none focus:border-gold"
                 />
               </div>
             </div>
 
-            {/* Title & Category */}
-            <div>
-              <label className="block text-xs font-semibold text-charcoal mb-1">
-                Product Name / Title (optional)
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. Royal Polki Choker Set"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-border-warm bg-white focus:outline-none focus:border-gold"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
+            {/* 4. Category & SKU */}
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-xs font-semibold text-charcoal mb-1">
                   Category
@@ -983,7 +884,7 @@ export default function StockInPage() {
                 <select
                   value={category}
                   onChange={(e) => handleCategoryChange(e.target.value)}
-                  className="w-full px-3 py-2.5 text-sm rounded-xl border border-border-warm bg-white focus:outline-none focus:border-gold"
+                  className="w-full px-2.5 py-2 text-xs sm:text-sm rounded-xl border border-border-warm bg-white focus:outline-none focus:border-gold"
                 >
                   {categories.length > 0 ? (
                     categories.map((c) => (
@@ -1009,18 +910,17 @@ export default function StockInPage() {
                 <label className="block text-xs font-semibold text-charcoal mb-1">
                   Product Code (SKU)
                 </label>
-                <div className="flex gap-1.5">
+                <div className="flex gap-1">
                   <input
                     type="text"
                     value={sku}
                     onChange={(e) => setSku(e.target.value.toUpperCase())}
-                    className="w-full px-3 py-2 text-sm font-mono font-bold rounded-xl border border-border-warm bg-ivory/40 focus:outline-none focus:border-gold"
+                    className="w-full px-2.5 py-2 text-xs sm:text-sm font-mono font-bold rounded-xl border border-border-warm bg-ivory/40 focus:outline-none focus:border-gold"
                   />
                   <button
                     type="button"
                     onClick={() => setSku(generateProductSku(category))}
-                    title="Regenerate code"
-                    className="px-2.5 rounded-xl border border-border-warm text-xs font-semibold text-charcoal hover:bg-ivory cursor-pointer"
+                    className="px-2 rounded-xl border border-border-warm text-[11px] font-semibold text-charcoal hover:bg-ivory cursor-pointer"
                   >
                     New
                   </button>
@@ -1028,29 +928,129 @@ export default function StockInPage() {
               </div>
             </div>
 
-            {/* Save Buttons */}
-            <div className="pt-3 border-t border-border-warm space-y-2.5">
+            {/* 5. Price Box Size + Show/Hide */}
+            <div className="pt-2 border-t border-border-warm flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-charcoal cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showBadge}
+                  onChange={(e) => setShowBadge(e.target.checked)}
+                  className="rounded border-border-warm"
+                />
+                <Sparkles className="w-3.5 h-3.5 text-gold" />
+                Show Price/Code Box
+              </label>
+
+              <div className="flex items-center gap-2 w-44">
+                <span className="text-[11px] text-charcoal-light whitespace-nowrap">
+                  Size {Math.round(badgeScale * 100)}%
+                </span>
+                <input
+                  type="range"
+                  min={0.6}
+                  max={1.8}
+                  step={0.05}
+                  value={badgeScale}
+                  onChange={(e) => setBadgeScale(Number(e.target.value))}
+                  className="w-full accent-amber-600"
+                />
+              </div>
+            </div>
+
+            {/* 6. Extra Custom Text Boxes */}
+            <div className="pt-2 border-t border-border-warm space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-charcoal flex items-center gap-1.5">
+                  <Type className="w-3.5 h-3.5 text-gold" />
+                  Custom Text Boxes
+                </span>
+                <button
+                  type="button"
+                  onClick={handleAddTextBox}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-charcoal text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 text-gold" />
+                  Add Text Box
+                </button>
+              </div>
+
+              {customBoxes.map((tb) => (
+                <div
+                  key={tb.id}
+                  className="p-2 rounded-xl bg-ivory/70 border border-border-warm space-y-1.5"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={tb.text}
+                      onChange={(e) => updateTextBox(tb.id, { text: e.target.value })}
+                      placeholder="Custom note..."
+                      className="flex-1 px-2.5 py-1 text-xs rounded-lg border border-border-warm bg-white focus:outline-none focus:border-gold"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeTextBox(tb.id)}
+                      className="p-1 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1">
+                      {(
+                        [
+                          { id: 'black', label: 'Black', cls: 'bg-[#12100f] text-white border-gray-600' },
+                          { id: 'brand', label: 'Brown + Gold', cls: 'bg-[#482e16] text-white border-[#d4af37]' },
+                          { id: 'red', label: 'Red', cls: 'bg-[#cc1c1c] text-white border-red-400' },
+                        ] as Array<{ id: TextBoxPreset; label: string; cls: string }>
+                      ).map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => updateTextBox(tb.id, { preset: p.id })}
+                          className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                            p.cls
+                          } ${tb.preset === p.id ? 'ring-2 ring-gold' : 'opacity-70'}`}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <input
+                      type="range"
+                      min={0.6}
+                      max={1.8}
+                      step={0.05}
+                      value={tb.scale}
+                      onChange={(e) => updateTextBox(tb.id, { scale: Number(e.target.value) })}
+                      className="w-24 accent-amber-600"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* 7. Publish & Save Draft Buttons */}
+            <div className="pt-2 border-t border-border-warm grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"
                 disabled={saving}
                 onClick={() => handleSave('available')}
-                className="w-full py-3.5 rounded-2xl bg-gold text-charcoal font-bold text-sm sm:text-base hover:bg-gold/90 transition-all shadow-sm flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                className="py-3 px-4 rounded-xl bg-gold text-charcoal font-bold text-xs sm:text-sm hover:bg-gold/90 flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer shadow-xs"
               >
-                {saving ? (
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="w-5 h-5" />
-                )}
-                <span>Publish Live &amp; Create {Math.max(1, Number(quantity) || 1)} Barcodes</span>
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                <span>Publish Live ({Math.max(1, Number(quantity) || 1)})</span>
               </button>
 
               <button
                 type="button"
                 disabled={saving}
                 onClick={() => handleSave('hidden')}
-                className="w-full py-2.5 rounded-xl border border-border-warm bg-ivory text-charcoal text-xs sm:text-sm font-semibold hover:bg-ivory-dark transition-colors disabled:opacity-50 cursor-pointer"
+                className="py-3 px-4 rounded-xl border border-border-warm bg-ivory text-charcoal text-xs sm:text-sm font-semibold hover:bg-ivory-dark disabled:opacity-50 cursor-pointer"
               >
-                Save as Draft (Hidden for Review)
+                Save Draft (Hidden)
               </button>
             </div>
           </div>

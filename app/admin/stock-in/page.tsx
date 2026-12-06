@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Download,
   Loader2,
+  Lock,
   Move,
   Plus,
   Printer,
@@ -15,6 +16,7 @@ import {
   Sparkles,
   Trash2,
   Type,
+  Unlock,
   Upload,
   ZoomIn,
 } from 'lucide-react';
@@ -55,6 +57,7 @@ export default function StockInPage() {
     panX: 0,
     panY: 0,
   });
+  const [imageLocked, setImageLocked] = useState(false);
 
   // Draggable & Resizable Price/Code Badge
   const [showBadge, setShowBadge] = useState(true);
@@ -185,8 +188,9 @@ export default function StockInPage() {
     canvas.setPointerCapture(e.pointerId);
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    // 2 fingers -> pinch zoom
+    // 2 fingers -> pinch zoom (only when unlocked)
     if (pointersRef.current.size === 2) {
+      if (imageLocked) return;
       const pts = Array.from(pointersRef.current.values());
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       pinchStartDistRef.current = dist;
@@ -229,14 +233,16 @@ export default function StockInPage() {
         }
       }
 
-      // Otherwise pan the photo
-      dragTargetRef.current = {
-        kind: 'photo',
-        startX: e.clientX,
-        startY: e.clientY,
-        origX: transform.panX,
-        origY: transform.panY,
-      };
+      // Otherwise pan the photo (only when unlocked)
+      if (!imageLocked) {
+        dragTargetRef.current = {
+          kind: 'photo',
+          startX: e.clientX,
+          startY: e.clientY,
+          origX: transform.panX,
+          origY: transform.panY,
+        };
+      }
     }
   };
 
@@ -596,8 +602,10 @@ export default function StockInPage() {
                   onPointerMove={handlePointerMove}
                   onPointerUp={handlePointerUp}
                   onPointerCancel={handlePointerUp}
-                  style={{ touchAction: 'none' }}
-                  className="w-full h-full object-contain cursor-grab active:cursor-grabbing select-none"
+                  style={{ touchAction: imageLocked ? 'pan-y' : 'none' }}
+                  className={`w-full h-full object-contain select-none ${
+                    imageLocked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
+                  }`}
                 />
               ) : (
                 <label className="cursor-pointer flex flex-col items-center justify-center p-8 text-center w-full h-full hover:bg-gold/5 transition-colors">
@@ -619,42 +627,70 @@ export default function StockInPage() {
               )}
             </div>
 
-            {/* Rotate, Zoom & Crop Toolbar */}
+            {/* Rotate, Zoom & Lock Toolbar */}
             {loadedImg && (
-              <div className="flex flex-wrap items-center gap-2.5 bg-ivory/70 p-2.5 rounded-2xl border border-border-warm">
-                <button
-                  type="button"
-                  onClick={handleRotate}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-border-warm text-xs font-semibold text-charcoal hover:bg-ivory cursor-pointer"
-                >
-                  <RotateCw className="w-3.5 h-3.5 text-gold" />
-                  Rotate ({transform.rotation}°)
-                </button>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2.5 bg-ivory/70 p-2.5 rounded-2xl border border-border-warm">
+                  <button
+                    type="button"
+                    disabled={imageLocked}
+                    onClick={handleRotate}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-border-warm text-xs font-semibold text-charcoal hover:bg-ivory cursor-pointer disabled:opacity-40"
+                  >
+                    <RotateCw className="w-3.5 h-3.5 text-gold" />
+                    Rotate ({transform.rotation}°)
+                  </button>
 
-                <div className="flex items-center gap-2 flex-1 min-w-[130px]">
-                  <ZoomIn className="w-3.5 h-3.5 text-gold shrink-0" />
-                  <input
-                    type="range"
-                    min={1}
-                    max={3.5}
-                    step={0.05}
-                    value={transform.zoom}
-                    onChange={(e) =>
-                      setTransform((prev) => ({ ...prev, zoom: Number(e.target.value) }))
-                    }
-                    className="w-full accent-amber-600"
-                  />
-                  <span className="text-[11px] font-mono text-charcoal-light w-10 text-right">
-                    {transform.zoom.toFixed(1)}×
-                  </span>
+                  <div className="flex items-center gap-2 flex-1 min-w-[130px]">
+                    <ZoomIn className="w-3.5 h-3.5 text-gold shrink-0" />
+                    <input
+                      type="range"
+                      min={1}
+                      max={3.5}
+                      step={0.05}
+                      disabled={imageLocked}
+                      value={transform.zoom}
+                      onChange={(e) =>
+                        setTransform((prev) => ({ ...prev, zoom: Number(e.target.value) }))
+                      }
+                      className="w-full accent-amber-600 disabled:opacity-40"
+                    />
+                    <span className="text-[11px] font-mono text-charcoal-light w-10 text-right">
+                      {transform.zoom.toFixed(1)}×
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={imageLocked}
+                    onClick={() => setTransform({ rotation: 0, zoom: 1, panX: 0, panY: 0 })}
+                    className="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-charcoal-light hover:text-charcoal hover:bg-white border border-transparent hover:border-border-warm cursor-pointer disabled:opacity-40"
+                  >
+                    Reset
+                  </button>
                 </div>
 
+                {/* Lock Image Button below Zoom */}
                 <button
                   type="button"
-                  onClick={() => setTransform({ rotation: 0, zoom: 1, panX: 0, panY: 0 })}
-                  className="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-charcoal-light hover:text-charcoal hover:bg-white border border-transparent hover:border-border-warm cursor-pointer"
+                  onClick={() => setImageLocked((prev) => !prev)}
+                  className={`w-full py-2 px-3.5 rounded-xl text-xs font-bold border flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                    imageLocked
+                      ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
+                      : 'bg-white text-charcoal border-border-warm hover:bg-ivory'
+                  }`}
                 >
-                  Reset
+                  {imageLocked ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Image Locked (Tap to Unlock • Safe to Scroll)</span>
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="w-3.5 h-3.5 text-gold" />
+                      <span>Lock Image Position (Prevent Moving While Scrolling)</span>
+                    </>
+                  )}
                 </button>
               </div>
             )}

@@ -1,5 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { checkCourierServiceability, getShiprocketWalletBalance } from '@/lib/shiprocket';
+import { checkCourierServiceability, getShiprocketWalletBalance, ServiceabilityResult } from '@/lib/shiprocket';
+
+/**
+ * Run async tasks with a fixed concurrency limit so large batches (30-100+ orders)
+ * never trigger Shiprocket rate limits or Vercel function timeouts.
+ */
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+
+  async function runWorker() {
+    while (nextIdx < items.length) {
+      const idx = nextIdx++;
+      results[idx] = await worker(items[idx]);
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(limit, items.length) }, () => runWorker());
+  await Promise.all(workers);
+  return results;
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -15,55 +39,51 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'No orders provided.' }, { status: 400 });
     }
 
-    // Limit batch size to 30 to prevent timeout
-    const batch = orders.slice(0, 30);
-
-    // Cache serviceability by pincode + weight + dimensions
-    const pincodeCache = new Map<string, any>();
+    // Cache in-flight promises by pincode + weight + dimensions so duplicate pincodes
+    // only trigger a single Shiprocket serviceability lookup
+    const pincodePromiseCache = new Map<string, Promise<ServiceabilityResult>>();
 
     const [results, walletBalance] = await Promise.all([
-      Promise.all(
-        batch.map(async (item) => {
-          const pin = String(item.customer_pincode || '').replace(/\D/g, '').trim();
-          const weight = typeof item.weight_kg === 'number' && item.weight_kg > 0 ? item.weight_kg : 0.2;
-          const dims = {
-            length: Number(item.dimensions_cm?.length) || 18,
-            breadth: Number(item.dimensions_cm?.breadth) || 12,
-            height: Number(item.dimensions_cm?.height) || 4,
-          };
+      mapWithConcurrency(orders, 8, async (item) => {
+        const pin = String(item.customer_pincode || '').replace(/\D/g, '').trim();
+        const weight = typeof item.weight_kg === 'number' && item.weight_kg > 0 ? item.weight_kg : 0.2;
+        const dims = {
+          length: Number(item.dimensions_cm?.length) || 18,
+          breadth: Number(item.dimensions_cm?.breadth) || 12,
+          height: Number(item.dimensions_cm?.height) || 4,
+        };
 
-          if (!pin || pin.length !== 6) {
-            return {
-              order_number: item.order_number,
-              pincode: pin,
-              error: 'Missing or invalid 6-digit destination pincode',
-              available_couriers: [],
-              selected_courier: null,
-            };
-          }
-
-          const cacheKey = `${pin}_${weight}_${dims.length}x${dims.breadth}x${dims.height}`;
-          let res = pincodeCache.get(cacheKey);
-
-          if (!res) {
-            res = await checkCourierServiceability(pin, weight, 0, dims);
-            pincodeCache.set(cacheKey, res);
-          }
-
+        if (!pin || pin.length !== 6) {
           return {
             order_number: item.order_number,
             pincode: pin,
-            weight_kg: weight,
-            dimensions_cm: dims,
-            recommended: res.recommended,
-            cheapest: res.cheapest,
-            delhivery: res.delhivery,
-            available_couriers: res.available_couriers || [],
-            selected_courier: res.recommended, // default selection
-            error: res.error,
+            error: 'Missing or invalid 6-digit destination pincode',
+            available_couriers: [],
+            selected_courier: null,
           };
-        })
-      ),
+        }
+
+        const cacheKey = `${pin}_${weight}_${dims.length}x${dims.breadth}x${dims.height}`;
+        let promise = pincodePromiseCache.get(cacheKey);
+        if (!promise) {
+          promise = checkCourierServiceability(pin, weight, 0, dims);
+          pincodePromiseCache.set(cacheKey, promise);
+        }
+        const res = await promise;
+
+        return {
+          order_number: item.order_number,
+          pincode: pin,
+          weight_kg: weight,
+          dimensions_cm: dims,
+          recommended: res.recommended,
+          cheapest: res.cheapest,
+          delhivery: res.delhivery,
+          available_couriers: res.available_couriers || [],
+          selected_courier: res.recommended, // default selection
+          error: res.error,
+        };
+      }),
       getShiprocketWalletBalance(),
     ]);
 

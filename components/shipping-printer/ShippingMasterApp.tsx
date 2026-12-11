@@ -685,27 +685,37 @@ export default function ShippingMasterApp() {
     setSrOrders(initialOrders);
 
     try {
-      const res = await fetch('/api/shipping/shiprocket/check-rates', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          orders: initialOrders.map((o) => ({
-            order_number: o.order_number,
-            customer_pincode: o.customer_pincode,
-            weight_kg: o.weight_kg,
-            dimensions_cm: o.dimensions_cm,
-          })),
-        }),
-      });
+      const CHUNK_SIZE = 25;
+      const allRateResults: any[] = [];
 
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to check rates');
+      for (let i = 0; i < initialOrders.length; i += CHUNK_SIZE) {
+        const chunk = initialOrders.slice(i, i + CHUNK_SIZE);
+        const res = await fetch('/api/shipping/shiprocket/check-rates', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orders: chunk.map((o) => ({
+              order_number: o.order_number,
+              customer_pincode: o.customer_pincode,
+              weight_kg: o.weight_kg,
+              dimensions_cm: o.dimensions_cm,
+            })),
+          }),
+        });
 
-      if (typeof data.wallet_balance === 'number') {
-        setSrWalletBalance(data.wallet_balance);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to check rates');
+
+        if (typeof data.wallet_balance === 'number') {
+          setSrWalletBalance(data.wallet_balance);
+        }
+
+        if (Array.isArray(data.results)) {
+          allRateResults.push(...data.results);
+        }
       }
 
-      const rateMap = new Map((data.results || []).map((r: any) => [r.order_number, r]));
+      const rateMap = new Map(allRateResults.map((r: any) => [r.order_number, r]));
 
       setSrOrders((prev) =>
         prev.map((o) => {

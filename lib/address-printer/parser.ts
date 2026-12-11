@@ -10,6 +10,7 @@
  */
 
 import { Order, OrderFrom, OrderTo } from './order';
+import { splitPrimaryAndAltMobiles, appendAltMobilesToAddress } from '../shipping';
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -57,6 +58,7 @@ type FieldKey =
   | 'state'
   | 'pincode'
   | 'mobile'
+  | 'alt_mobile'
   | 'from';
 
 const FIELD_PATTERNS: [FieldKey, RegExp][] = [
@@ -69,6 +71,10 @@ const FIELD_PATTERNS: [FieldKey, RegExp][] = [
   [
     'pincode',
     /^(?:correct\s*pin\s*code|correct\s*pincode|pin\s*code\s*no\.?|pincode\s*no\.?|pin\s*no\.?|pincode\s*number|pin\s*number|postal\s*code|zip\s*code|pincode|pin\s*code|pin)\b[\s\-:.=]*/i,
+  ],
+  [
+    'alt_mobile',
+    /^(?:alternate\s*(?:mob(?:ile)?|ph(?:one)?|contact)?\s*(?:no\.?|number)?|alt\s*(?:mob(?:ile)?|ph(?:one)?|contact)?\s*(?:no\.?|number)?)\b[\s\-:.]*/i,
   ],
   ['mobile', /^(?:mobile\s*no|mobaile\s*no|mob\s*no|phone\s*no|contact\s*no|mobile|mobaile|mob|ph|phone|contact)\b[\s\-:.]*/i],
   ['from', /^from\s*[,]?\s*$/i],
@@ -90,7 +96,7 @@ function extractValue(line: string): string {
   const stripped = clean(line);
   return stripped
     .replace(
-      /^(?:customer\s*name|cust\s*name|name|full\s*address|address|add|landmark|nearby|near|tal\s*district|taluka|district|tehsil|tal|city|town|village|state|correct\s*pin\s*code|correct\s*pincode|pin\s*code\s*no\.?|pincode\s*no\.?|pin\s*no\.?|pincode\s*number|pin\s*number|postal\s*code|zip\s*code|pincode|pin\s*code|pin|mobile\s*no|mobaile\s*no|mob\s*no|phone\s*no|contact\s*no|mobile|mobaile|mob|ph|phone|contact)\b[\s\-:.=]*/i,
+      /^(?:customer\s*name|cust\s*name|name|full\s*address|address|add|landmark|nearby|near|tal\s*district|taluka|district|tehsil|tal|city|town|village|state|correct\s*pin\s*code|correct\s*pincode|pin\s*code\s*no\.?|pincode\s*no\.?|pin\s*no\.?|pincode\s*number|pin\s*number|postal\s*code|zip\s*code|pincode|pin\s*code|pin|alternate\s*(?:mob(?:ile)?|ph(?:one)?|contact)?\s*(?:no\.?|number)?|alt\s*(?:mob(?:ile)?|ph(?:one)?|contact)?\s*(?:no\.?|number)?|mobile\s*no|mobaile\s*no|mob\s*no|phone\s*no|contact\s*no|mobile|mobaile|mob|ph|phone|contact)\b[\s\-:.=]*/i,
       ''
     )
     .trim();
@@ -224,6 +230,7 @@ function parseOrderBlock(raw: string): Order {
   let fromLines: string[] = [];
   let addressLines: string[] = [];
   let unknownLines: string[] = [];
+  const altMobiles: string[] = [];
 
   for (let i = 1; i < lines.length; i++) {
     const raw_line = lines[i];
@@ -304,9 +311,26 @@ function parseOrderBlock(raw: string): Order {
           if (warn) warnings.push(warn);
           break;
         }
-        case 'mobile':
-          to.mobile = val;
+        case 'mobile': {
+          const { primary, alternates } = splitPrimaryAndAltMobiles(val);
+          if (!to.mobile) {
+            to.mobile = primary;
+          } else if (primary && primary !== to.mobile) {
+            altMobiles.push(primary);
+          }
+          for (const alt of alternates) {
+            if (alt && alt !== to.mobile) altMobiles.push(alt);
+          }
           break;
+        }
+        case 'alt_mobile': {
+          const { primary, alternates } = splitPrimaryAndAltMobiles(val);
+          if (primary && primary !== to.mobile) altMobiles.push(primary);
+          for (const alt of alternates) {
+            if (alt && alt !== to.mobile) altMobiles.push(alt);
+          }
+          break;
+        }
       }
     } else {
       // Unrecognized line — keep as continuation of current field or address
@@ -331,6 +355,11 @@ function parseOrderBlock(raw: string): Order {
     } else {
       to.address = unknownLines.join('\n');
     }
+  }
+
+  // Append any alternate mobile numbers into the address as "Alt Mob: ..."
+  if (altMobiles.length > 0) {
+    to.address = appendAltMobilesToAddress(to.address, altMobiles) || to.address;
   }
 
   // Parse From block

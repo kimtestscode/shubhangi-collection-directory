@@ -4,6 +4,8 @@
  * AWB assignment, and label / manifest retrieval.
  */
 
+import { splitPrimaryAndAltMobiles, appendAltMobilesToAddress } from './shipping';
+
 let cachedToken: string | null = null;
 let tokenExpiresAt = 0;
 
@@ -215,8 +217,16 @@ export async function createShiprocketOrder(payload: AdhocOrderPayload) {
   const firstName = parts[0] || 'Customer';
   const lastName = parts.slice(1).join(' ') || '.';
 
-  // Phone cleaning (10 digits)
-  const phone = payload.customer_phone.replace(/\D/g, '').slice(-10);
+  // Phone cleaning: always take FIRST 10-digit number as primary, move extras into billing_address
+  const { primary: primaryPhone, alternates: altPhones } = splitPrimaryAndAltMobiles(
+    payload.customer_phone
+  );
+  const phone = primaryPhone.replace(/\D/g, '').slice(-10);
+  const fullBillingAddress =
+    appendAltMobilesToAddress(
+      payload.customer_address || payload.customer_city || 'Delivery Address',
+      altPhones
+    ) || 'Delivery Address';
 
   // Price / Declared value parsing
   const rawPrice = payload.declared_value;
@@ -235,7 +245,7 @@ export async function createShiprocketOrder(payload: AdhocOrderPayload) {
     comment: 'Order from Shubhangi Collection Directory',
     billing_customer_name: firstName,
     billing_last_name: lastName,
-    billing_address: (payload.customer_address || payload.customer_city || 'Delivery Address').slice(0, 190),
+    billing_address: fullBillingAddress.slice(0, 190),
     billing_address_2: '',
     billing_city: payload.customer_city || 'Maharashtra',
     billing_pincode: payload.customer_pincode.replace(/\D/g, '').slice(-6),

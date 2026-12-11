@@ -492,4 +492,67 @@ export function setNoteTag(existingNotes: string | null | undefined, tagKey: str
   return notes ? `${newTag} ${notes}` : newTag;
 }
 
+// ─── Mobile Number Splitting Helpers ───────────────────────────────────────────
+
+/**
+ * Splits a raw mobile string (e.g. "7028595456/ 7276124171" or "+91 8484012329, 8180080095")
+ * into a single 10-digit primary mobile number (always the FIRST one) and an array of
+ * alternate 10-digit numbers.
+ */
+export function splitPrimaryAndAltMobiles(raw?: string | null): {
+  primary: string;
+  alternates: string[];
+} {
+  if (!raw || !raw.trim()) return { primary: '', alternates: [] };
+
+  const segments = raw
+    .split(/[\/,;|&]+|\bor\b/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const numbers: string[] = [];
+  for (const seg of segments) {
+    // Handle space-separated 10-digit numbers inside a single segment too
+    const matches = seg.match(/(?:\+?91[\s\-]?)?(?:0)?[6-9]\d{4}[\s\-]?\d{5}/g);
+    if (matches && matches.length > 0) {
+      for (const m of matches) {
+        const clean10 = m.replace(/\D/g, '').slice(-10);
+        if (clean10.length === 10 && !numbers.includes(clean10)) {
+          numbers.push(clean10);
+        }
+      }
+    } else {
+      const digits = seg.replace(/\D/g, '');
+      if (digits.length >= 10) {
+        const clean10 = digits.slice(-10);
+        if (!numbers.includes(clean10)) numbers.push(clean10);
+      }
+    }
+  }
+
+  if (numbers.length === 0) {
+    return { primary: raw.trim(), alternates: [] };
+  }
+  return {
+    primary: numbers[0],
+    alternates: numbers.slice(1),
+  };
+}
+
+/**
+ * Appends alternate mobile number(s) to the delivery address as "Alt Mob: ..."
+ * without duplicating if already present.
+ */
+export function appendAltMobilesToAddress(
+  address: string | null | undefined,
+  alternates: string[]
+): string | null {
+  const base = (address || '').trim();
+  const missing = alternates.filter((alt) => alt && !base.includes(alt));
+  if (missing.length === 0) return base || null;
+  const altTag = `Alt Mob: ${missing.join(' / ')}`;
+  return base ? `${base}, ${altTag}` : altTag;
+}
+
+
 

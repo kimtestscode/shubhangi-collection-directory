@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase';
 import { isAdminRequest } from '@/lib/adminAuth';
-import { normalizeOrderNumber, COURIER_META, CourierPartner, setNoteTag } from '@/lib/shipping';
+import {
+  normalizeOrderNumber,
+  COURIER_META,
+  CourierPartner,
+  setNoteTag,
+  splitPrimaryAndAltMobiles,
+  appendAltMobilesToAddress,
+} from '@/lib/shipping';
 
 const unauthorized = () => NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
@@ -47,7 +54,9 @@ export async function POST(req: NextRequest) {
 
       const to = rawOrder.to || {};
       const customerName = to.name?.trim() || rawOrder.customer_name?.trim() || null;
-      const customerMobile = to.mobile?.trim() || rawOrder.customer_mobile?.trim() || null;
+      const rawMobile = to.mobile?.trim() || rawOrder.customer_mobile?.trim() || null;
+      const { primary: primaryMobile, alternates: altMobiles } = splitPrimaryAndAltMobiles(rawMobile);
+      const customerMobile = primaryMobile || null;
 
       // Compose full delivery address including landmark so it is preserved for courier delivery & Shiprocket
       const baseAddress = (to.address || rawOrder.customer_address || '').trim();
@@ -70,6 +79,9 @@ export async function POST(req: NextRequest) {
       }
 
       const customerCity = to.city?.trim() || to.district?.trim() || rawOrder.customer_city?.trim() || null;
+      if (altMobiles.length > 0) {
+        customerAddress = appendAltMobilesToAddress(customerAddress, altMobiles);
+      }
       const rawPin = String(to.pincode || rawOrder.customer_pincode || '').trim();
       const cleanPin = rawPin.replace(/\D/g, '').slice(-6);
       const customerPincode = cleanPin || rawPin || null;

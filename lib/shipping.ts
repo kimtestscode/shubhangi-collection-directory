@@ -431,12 +431,29 @@ export function parseOrderAmount(notes?: string | null): number | null {
 
 export function setNoteTag(existingNotes: string | null | undefined, tagKey: string, value: string): string {
   let notes = (existingNotes || '').trim();
-  const tagRegex = new RegExp(`\\[${tagKey}:[^\\]]+\\]`, 'i');
-  const newTag = `[${tagKey}:${value}]`;
+  const safeVal = value.replace(/[\[\]]/g, '').trim();
+  const tagRegex = new RegExp(`\\[${tagKey}:[^\\]]*\\]`, 'i');
+  const newTag = `[${tagKey}:${safeVal}]`;
   if (tagRegex.test(notes)) {
     return notes.replace(tagRegex, newTag).trim();
   }
   return notes ? `${newTag} ${notes}` : newTag;
+}
+
+export function parseDelayRemark(notes?: string | null): string {
+  if (!notes) return '';
+  const match = notes.match(/\[rmk:([^\]]*)\]/i);
+  return match ? match[1].trim() : '';
+}
+
+export function setDelayRemark(existingNotes: string | null | undefined, remark: string): string | null {
+  const cleaned = remark.replace(/[\[\]]/g, '').trim();
+  let notes = (existingNotes || '').trim();
+  if (!cleaned) {
+    const stripped = notes.replace(/\[rmk:[^\]]*\]/gi, '').replace(/\s{2,}/g, ' ').trim();
+    return stripped || null;
+  }
+  return setNoteTag(notes, 'rmk', cleaned);
 }
 
 // ─── Mobile Number Splitting Helpers ───────────────────────────────────────────

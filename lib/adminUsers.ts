@@ -415,8 +415,12 @@ export function hasPageAccess(user: { role: string; permissions?: UserPermission
     return hasRight(perms, 'shipping_printer', 'view') || Boolean(perms?.address_printer);
   }
 
-  // /admin/shipping-master & /admin/print-center
-  if (pathname.startsWith('/admin/shipping-master') || pathname.startsWith('/admin/print-center')) {
+  // /admin/shipping-master, /admin/print-center & /admin/order-register
+  if (
+    pathname.startsWith('/admin/shipping-master') ||
+    pathname.startsWith('/admin/print-center') ||
+    pathname.startsWith('/admin/order-register')
+  ) {
     return hasRight(perms, 'shipping_master', 'view') || Boolean(perms?.shipping_master);
   }
 

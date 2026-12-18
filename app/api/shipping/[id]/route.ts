@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase';
 import { isAdminRequest } from '@/lib/adminAuth';
-import { COURIER_META, CourierPartner, setNoteTag } from '@/lib/shipping';
+import { COURIER_META, CourierPartner, setNoteTag, setDelayRemark } from '@/lib/shipping';
 
 const unauthorized = () => NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
@@ -125,14 +125,28 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         typeof updates.notes === 'string'
           ? updates.notes
           : typeof body.notes === 'string'
-          ? body.notes
-          : undefined;
+            ? body.notes
+            : undefined;
       if (typeof currentNotes === 'undefined') {
         const { data: curr } = await supabase.from('shipping_master').select('notes').eq('id', id).single();
         currentNotes = curr?.notes || '';
       }
       updates.notes = setNoteTag(currentNotes, 'amt', String(num));
     }
+  }
+
+  if (typeof body.delay_remark !== 'undefined') {
+    let currentNotes =
+      typeof updates.notes === 'string'
+        ? updates.notes
+        : typeof body.notes === 'string'
+          ? body.notes
+          : undefined;
+    if (typeof currentNotes === 'undefined') {
+      const { data: curr } = await supabase.from('shipping_master').select('notes').eq('id', id).single();
+      currentNotes = curr?.notes || '';
+    }
+    updates.notes = setDelayRemark(currentNotes, String(body.delay_remark || ''));
   }
 
   if (Object.keys(updates).length === 0) {

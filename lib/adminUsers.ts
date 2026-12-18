@@ -1,6 +1,6 @@
 import { createAdminClient } from './supabase';
 
-export type UserRole = 'super_admin' | 'admin' | 'staff' | 'support' | 'courier_partner';
+export type UserRole = 'super_admin' | 'admin' | 'staff' | 'support';
 
 export type UserType = 'MANAGER' | 'EMPLOYEE' | 'PARTNER' | 'ADMIN';
 export type UserChannel = 'Web' | 'Mobile' | 'Web + Mobile';
@@ -25,7 +25,6 @@ export type PermissionSectionKey =
   | 'backdate_pickup'
   | 'costs_spend'
   | 'whatsapp_tracking'
-  | 'courier_portal'
   | 'manage_users';
 
 export interface AppPermissionGroup {
@@ -78,14 +77,6 @@ export const PERMISSION_GROUPS: AppPermissionGroup[] = [
     sections: [
       { key: 'costs_spend', labelEn: 'Commercial Costs & Spend (₹)', labelMr: 'कुरिअर खर्च व जमाखर्च', descriptionEn: 'View per-parcel courier charges and spend analytics' },
       { key: 'whatsapp_tracking', labelEn: 'WhatsApp Tracking Alerts', labelMr: 'व्हॉट्सॲप ट्रॅकिंग', descriptionEn: '1-click customer WhatsApp tracking notifications' },
-    ],
-  },
-  {
-    id: 'mobile_app',
-    nameEn: 'Courier Delivery Partner Portal',
-    nameMr: 'डिलिव्हरी पार्टनर मोबाईल पोर्टल',
-    sections: [
-      { key: 'courier_portal', labelEn: 'Mobile Hub Handover (/courier)', labelMr: 'मोबाईल हब पोर्टल', descriptionEn: 'Dedicated mobile screen for delivery partners' },
     ],
   },
   {
@@ -202,7 +193,6 @@ export const ROLE_CONFIG: Record<
         backdate_pickup: defaultRights(true),
         costs_spend: defaultRights(true),
         whatsapp_tracking: defaultRights(true),
-        courier_portal: defaultRights(true),
         manage_users: defaultRights(true),
       },
     },
@@ -242,7 +232,6 @@ export const ROLE_CONFIG: Record<
         backdate_pickup: defaultRights(true),
         costs_spend: defaultRights(true),
         whatsapp_tracking: defaultRights(true),
-        courier_portal: defaultRights(true),
         manage_users: customRights(true, false, false, false, false),
       },
     },
@@ -282,7 +271,6 @@ export const ROLE_CONFIG: Record<
         backdate_pickup: customRights(true, true, true, false, false),
         costs_spend: customRights(false, false, false, false, false),
         whatsapp_tracking: customRights(true, true, true, false, false),
-        courier_portal: customRights(false, false, false, false, false),
         manage_users: customRights(false, false, false, false, false),
       },
     },
@@ -322,47 +310,6 @@ export const ROLE_CONFIG: Record<
         backdate_pickup: customRights(false, false, false, false, false),
         costs_spend: customRights(false, false, false, false, false),
         whatsapp_tracking: customRights(true, true, true, false, false),
-        courier_portal: customRights(false, false, false, false, false),
-        manage_users: customRights(false, false, false, false, false),
-      },
-    },
-  },
-  courier_partner: {
-    nameEn: 'Courier Delivery Partner',
-    nameMr: 'डिलिव्हरी पार्टनर',
-    user_type: 'PARTNER',
-    department: 'Delivery / Logistics',
-    designation: 'Courier Partner',
-    home_branch: 'Solapur Hub',
-    channel: 'Mobile',
-    badgeBg: 'bg-orange-50',
-    badgeText: 'text-orange-700',
-    badgeBorder: 'border-orange-200',
-    descriptionEn: 'Dedicated mobile hub access (/courier) to record hub handover, dockets & parcel costs. Strictly isolated from the main admin panel.',
-    descriptionMr: 'फक्त /courier मोबाईल पोर्टलद्वारे डॉकेट व खर्चाची नोंद.',
-    defaultPermissions: {
-      manage_products: false,
-      view_products: false,
-      address_printer: false,
-      shipping_master: false,
-      backdate_pickup: false,
-      view_shipping_spend: false,
-      send_tracking: false,
-      courier_portal: true,
-      manage_users: false,
-      matrix: {
-        products: customRights(false, false, false, false, false),
-        categories: customRights(false, false, false, false, false),
-        stock_in: customRights(true, true, true, false, true),
-        address_printer: customRights(false, false, false, false, false),
-        shipping_printer: customRights(false, false, false, false, false),
-        shipping_master: customRights(false, false, false, false, false),
-        pending_dispatch: customRights(false, false, false, false, false),
-        hub_dispatch: customRights(false, false, false, false, false),
-        backdate_pickup: customRights(false, false, false, false, false),
-        costs_spend: customRights(false, false, false, false, false),
-        whatsapp_tracking: customRights(false, false, false, false, false),
-        courier_portal: customRights(true, true, true, false, true),
         manage_users: customRights(false, false, false, false, false),
       },
     },
@@ -427,8 +374,6 @@ export function hasRight(
       return permissions.view_shipping_spend;
     case 'whatsapp_tracking':
       return permissions.send_tracking;
-    case 'courier_portal':
-      return permissions.courier_portal;
     case 'manage_users':
       return permissions.manage_users;
     default:
@@ -444,11 +389,6 @@ export function hasPageAccess(user: { role: string; permissions?: UserPermission
   if (user.role === 'super_admin') return true;
 
   const perms = user.permissions;
-
-  // Courier partner can ONLY access /courier
-  if (user.role === 'courier_partner') {
-    return pathname.startsWith('/courier');
-  }
 
   // /admin root catalog
   if (pathname === '/admin' || pathname === '/admin/products' || pathname.startsWith('/admin/products/')) {
@@ -498,8 +438,6 @@ export function hasPageAccess(user: { role: string; permissions?: UserPermission
  */
 export function getDefaultRedirect(role: string): string {
   switch (role) {
-    case 'courier_partner':
-      return '/admin/shipping-master';
     case 'staff':
       return '/admin/shipping-master';
     case 'support':
@@ -568,25 +506,6 @@ const INITIAL_FALLBACK_USERS: AdminUser[] = [
     is_active: true,
     permissions: ROLE_CONFIG.support.defaultPermissions,
     notes: 'Staff handling chat inquiries and 1-click WhatsApp customer tracking.',
-    created_at: new Date().toISOString(),
-  },
-  {
-    id: 'usr_courier_partner',
-    name: 'Maruti Courier Partner',
-    username: 'courier_partner',
-    email: 'courier@shubhangicollection.in',
-    phone: '9846770841',
-    role: 'courier_partner',
-    user_type: 'PARTNER',
-    department: 'Delivery / Logistics',
-    designation: 'Courier Partner',
-    home_branch: 'Solapur Hub',
-    channel: 'Mobile',
-    password: 'Courier2026!',
-    pin: process.env.COURIER_PIN || '4792',
-    is_active: true,
-    permissions: ROLE_CONFIG.courier_partner.defaultPermissions,
-    notes: 'Delivery partner logging dockets, photos, and commercials via /courier mobile portal.',
     created_at: new Date().toISOString(),
   },
 ];

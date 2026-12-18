@@ -149,13 +149,6 @@ function LoginForm() {
             {!loading && <ArrowRight className="w-4 h-4" />}
           </button>
         </form>
-
-        <div className="pt-2 text-center text-[11px] text-charcoal-light border-t border-border-warm">
-          Delivery partner? Access the dedicated{' '}
-          <a href="/courier/login" className="text-gold font-semibold hover:underline">
-            Courier Mobile Hub Portal →
-          </a>
-        </div>
       </div>
     </div>
   );

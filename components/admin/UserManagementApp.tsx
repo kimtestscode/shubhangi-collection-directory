@@ -305,7 +305,7 @@ export default function UserManagementApp() {
         backdate_pickup: Boolean(permMatrix.backdate_pickup?.view || permMatrix.backdate_pickup?.add),
         view_shipping_spend: Boolean(permMatrix.costs_spend?.view),
         send_tracking: Boolean(permMatrix.whatsapp_tracking?.view || permMatrix.whatsapp_tracking?.add),
-        courier_portal: Boolean(permMatrix.courier_portal?.view),
+        courier_portal: false,
         manage_users: Boolean(permMatrix.manage_users?.view),
         matrix: permMatrix,
       };
@@ -487,7 +487,6 @@ export default function UserManagementApp() {
               <option value="all">{tx('All Roles', 'सर्व रोल्स')}</option>
               <option value="staff">{tx('Packing & Dispatch Staff', 'पॅकिंग व डिस्पॅच स्टाफ')}</option>
               <option value="support">{tx('Customer Care & Chat Support', 'कस्टमर केअर व चॅट')}</option>
-              <option value="courier_partner">{tx('Courier Delivery Partner', 'कुरिअर डिलिव्हरी पार्टनर')}</option>
               <option value="admin">{tx('Store Admin', 'स्टोअर ॲडमीन')}</option>
               <option value="super_admin">{tx('Super Admin', 'सुपर ॲडमीन')}</option>
             </select>
@@ -794,13 +793,6 @@ export default function UserManagementApp() {
                     className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition-colors"
                   >
                     💬 Customer Care & Support
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyPresetToMatrix('courier_partner')}
-                    className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200 transition-colors"
-                  >
-                    🚚 Courier Delivery Partner
                   </button>
                   <button
                     type="button"

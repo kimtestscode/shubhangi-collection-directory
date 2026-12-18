@@ -8,9 +8,6 @@ export type ShippingStatus =
   | 'rto';
 
 export type CourierPartner =
-  | 'shree_maruti'
-  | 'anjani'
-  | 'india_post'
   | 'delhivery'
   | 'bluedart'
   | 'dtdc'
@@ -118,46 +115,6 @@ export const COURIER_META: Record<CourierPartner, CourierMeta> = {
     getTrackingUrl: (docket: string) =>
       `https://tracker.shadowfax.in/#/track?orderId=${encodeURIComponent(docket.trim())}`,
   },
-  india_post: {
-    id: 'india_post',
-    name: 'India Post (स्पीड पोस्ट)',
-    nameMr: 'भारतीय डाक (स्पीड पोस्ट)',
-    color: '#ea580c',
-    badgeBg: 'bg-amber-50',
-    badgeBorder: 'border-amber-200',
-    badgeText: 'text-amber-800',
-    website: 'https://www.indiapost.gov.in',
-    getTrackingUrl: (_docket: string) =>
-      'https://www.indiapost.gov.in/_layouts/15/dop.portal.tracking/trackconsignment.aspx',
-  },
-  shree_maruti: {
-    id: 'shree_maruti',
-    name: 'Shree Maruti Courier',
-    nameMr: 'श्री मारुती कुरिअर',
-    color: '#0284c7',
-    badgeBg: 'bg-sky-50',
-    badgeBorder: 'border-sky-200',
-    badgeText: 'text-sky-700',
-    website: 'https://www.shreemaruticourier.com',
-    getTrackingUrl: (docket: string) =>
-      docket.trim()
-        ? `https://www.shreemaruticourier.com/track-shipment?tracking_id=${encodeURIComponent(docket.trim())}`
-        : 'https://www.shreemaruticourier.com',
-  },
-  anjani: {
-    id: 'anjani',
-    name: 'Anjani Courier Services',
-    nameMr: 'अंजनी कुरिअर',
-    color: '#ea580c',
-    badgeBg: 'bg-orange-50',
-    badgeBorder: 'border-orange-200',
-    badgeText: 'text-orange-700',
-    website: 'http://www.anjanicourier.com',
-    getTrackingUrl: (docket: string) =>
-      docket.trim()
-        ? `http://www.anjanicourier.com/track?consignment=${encodeURIComponent(docket.trim())}`
-        : 'http://www.anjanicourier.com',
-  },
   other: {
     id: 'other',
     name: 'Shiprocket Courier',
@@ -185,9 +142,6 @@ export function resolveCourierMeta(
   if (partner === 'dtdc' || noteText.includes('dtdc')) return COURIER_META.dtdc;
   if (partner === 'xpressbees' || noteText.includes('xpressbees')) return COURIER_META.xpressbees;
   if (partner === 'shadowfax' || noteText.includes('shadowfax')) return COURIER_META.shadowfax;
-  if (partner === 'india_post' || noteText.includes('india post') || noteText.includes('speed post')) return COURIER_META.india_post;
-  if (partner === 'shree_maruti' || noteText.includes('shree maruti') || noteText.includes('maruti')) return COURIER_META.shree_maruti;
-  if (partner === 'anjani' || noteText.includes('anjani')) return COURIER_META.anjani;
   if (partner && COURIER_META[partner as CourierPartner]) return COURIER_META[partner as CourierPartner];
   return COURIER_META.other;
 }
@@ -323,14 +277,7 @@ export function buildWhatsAppTrackingMessage(entry: Partial<ShippingEntry>): str
   }
 
   if (trackingUrl) {
-    if (entry.courier_partner === 'india_post') {
-      lines.push(
-        `🔗 *Tracking:* ${trackingUrl}`,
-        `*(Enter consignment no. & captcha on portal)*`
-      );
-    } else {
-      lines.push(`🔗 *Live Tracking:* ${trackingUrl}`);
-    }
+    lines.push(`🔗 *Live Tracking:* ${trackingUrl}`);
   }
 
   lines.push(

@@ -150,7 +150,7 @@ export default function ShippingMasterApp() {
 
   // Edit Tracking Modal / Drawer state
   const [editingEntry, setEditingEntry] = useState<ShippingEntry | null>(null);
-  const [editCourier, setEditCourier] = useState<CourierPartner>('shree_maruti');
+  const [editCourier, setEditCourier] = useState<CourierPartner>('other');
   const [editDocket, setEditDocket] = useState('');
   const [editShippingCost, setEditShippingCost] = useState('');
   const [editPhotoUrl, setEditPhotoUrl] = useState('');
@@ -1328,7 +1328,11 @@ export default function ShippingMasterApp() {
   // ─── Courier & Tracking Modal ─────────────────────────────────────────────
   function openEditModal(entry: ShippingEntry) {
     setEditingEntry(entry);
-    setEditCourier(entry.courier_partner || 'shree_maruti');
+    setEditCourier(
+      entry.courier_partner && COURIER_META[entry.courier_partner]
+        ? entry.courier_partner
+        : 'other'
+    );
     setEditDocket(entry.tracking_number || '');
     setEditShippingCost(entry.shipping_cost ? String(entry.shipping_cost) : '');
     setEditPhotoUrl(entry.docket_photo_url || '');
@@ -2519,8 +2523,8 @@ export default function ShippingMasterApp() {
               <option value="delhivery">Delhivery Surface / Air</option>
               <option value="bluedart">Blue Dart Air / Surface</option>
               <option value="dtdc">DTDC Express</option>
-              <option value="india_post">India Post (स्पीड पोस्ट)</option>
               <option value="xpressbees">Xpressbees</option>
+              <option value="shadowfax">Shadowfax</option>
               <option value="other">{tx('Other / Shiprocket', 'इतर / शिपरॉकेट')}</option>
             </select>
 
@@ -3474,7 +3478,7 @@ export default function ShippingMasterApp() {
                   {tx('Courier Service Partner', 'कुरिअर कंपनी')}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  {(['shree_maruti', 'anjani', 'india_post', 'other'] as CourierPartner[]).map((p) => {
+                  {(['delhivery', 'bluedart', 'dtdc', 'xpressbees', 'shadowfax', 'other'] as CourierPartner[]).map((p) => {
                     const meta = COURIER_META[p];
                     const isSelected = editCourier === p;
                     return (
@@ -3507,13 +3511,7 @@ export default function ShippingMasterApp() {
                   id="edit-docket"
                   value={editDocket}
                   onChange={(e) => setEditDocket(e.target.value)}
-                  placeholder={
-                    editCourier === 'india_post'
-                      ? 'e.g. EM123456789IN'
-                      : editCourier === 'anjani'
-                      ? 'e.g. ANJ894204'
-                      : 'e.g. 5204892'
-                  }
+                  placeholder="e.g. 19041981980656"
                   className="w-full border border-border-warm rounded-xl px-3.5 py-2.5 bg-ivory/40 focus:outline-none focus:border-gold focus:ring-2 focus:ring-gold/20 font-mono"
                 />
               </div>

@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminUsers, updateAdminUser, getDefaultRedirect, ROLE_CONFIG, UserRole } from '@/lib/adminUsers';
 import { encodeUserSession, SESSION_COOKIE_NAME } from '@/lib/adminSession';
-import { DEFAULT_COURIER_PIN } from '@/lib/courierAuth';
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const enteredPassword = String(body.password || '').trim();
   const enteredUsername = String(body.username || '').trim().toLowerCase();
   const secret = process.env.ADMIN_SECRET || 'ShubhangiAdmin2026!';
-  const validCourierPin = (process.env.COURIER_PIN || DEFAULT_COURIER_PIN).trim();
 
   let authenticatedUser: any = null;
 
@@ -110,11 +108,6 @@ export async function POST(req: NextRequest) {
 
   // Set admin_user_session
   response.cookies.set(SESSION_COOKIE_NAME, sessionToken, cookieOptions);
-
-  // If courier partner, also set courier_token for instant access to /courier
-  if (role === 'courier_partner') {
-    response.cookies.set('courier_token', validCourierPin, cookieOptions);
-  }
 
   return response;
 }
